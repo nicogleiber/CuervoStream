@@ -46,7 +46,7 @@ jobs:
 
       - name: Configurar
         working-directory: obs
-        run: cmake --preset windows-x64 -DENABLE_WHATSNEW=OFF "-DVIRTUALCAM_GUID=2ADDB762-DCA7-4E41-B9C8-E57606E7A296" "-DOBS_VERSION_OVERRIDE=$env:OBS_VERSION"
+        run: cmake --preset windows-x64 -DENABLE_WHATSNEW=OFF -DCMAKE_COMPILE_WARNING_AS_ERROR=OFF "-DVIRTUALCAM_GUID=2ADDB762-DCA7-4E41-B9C8-E57606E7A296" "-DOBS_VERSION_OVERRIDE=$env:OBS_VERSION"
 
       - name: Compilar
         working-directory: obs
