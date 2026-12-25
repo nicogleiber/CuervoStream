@@ -1,0 +1,18 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CuervoStream panel</title>
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/panel.css"><link rel="stylesheet" href="/fonts/all.css" id="fonts">
+<body class="ui app">
+<header id="top" class="bar"></header>
+<nav id="rail" class="rail" role="tablist" aria-label="Secciones"></nav>
+<main class="work">
+  <div id="tools" class="tools"></div>
+  <div class="canvas"><div id="preview"></div></div>
+  <p id="hint" class="hint">Tocá un elemento para editarlo. Arrastralo, o movelo con las flechas (con Mayús, más rápido).</p>
+  <section id="deck" class="deck" aria-label="En vivo"></section>
+</main>
+<aside class="inspector" aria-label="Propiedades">
+  <div id="ihead"></div><div id="subtabs" class="subtabs" role="tablist"></div><div id="ibody" class="col"></div><div id="room"></div>
+</aside>
+<div id="toast" role="status" aria-live="polite"></div>
+<dialog id="dlg"></dialog>
+<datalist id="fontlist"></datalist>
+<script src="/qrcode.js"></script><script src="/common.js"></script><script src="/call.js"></script><script src="/panel.js"></script><script src="/editor.js"></script>

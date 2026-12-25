@@ -1,0 +1,35 @@
+@OBSThemeMeta {
+    name: 'Cuervo';
+    id: 'com.obsproject.Yami.Cuervo';
+    extends: 'com.obsproject.Yami';
+    author: 'CuervoStream';
+    dark: 'true';
+}
+
+@OBSThemeVars {
+    /* Negro profundo, sin llegar a puro, con un fondo azulado */
+    --grey1: #47476B;
+    --grey2: #373757;
+    --grey3: #2C2C47;
+    --grey4: #23233A;
+    --grey5: #1A1A2B;
+    --grey6: #12121F;
+    --grey7: #0C0C16;
+    --grey8: #07070D;
+
+    /* Azul violáceo: botones y selección */
+    --blue1: #8F9BFF;
+    --blue2: #5F68E8;
+    --blue3: #3F45C4;
+    --blue4: #31369E;
+    --blue5: #262A7D;
+    --blue6: #1C1F5E;
+
+    /* Rojo oscuro: lo que está al aire */
+    --red1: #E05566;
+    --red2: #C22B40;
+    --red3: #9B1B30;
+    --red4: #821528;
+    --red5: #66101F;
+    --red6: #4A0B16;
+}

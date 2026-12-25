@@ -1,0 +1,75 @@
+name: Compilar CuervoStream (Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'LEEME.txt']
+
+env:
+  OBS_VERSION: '33.0.0'
+
+jobs:
+  windows:
+    runs-on: windows-2025-vs2026
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: cuervo
+
+      - name: Descargar OBS Studio
+        uses: actions/checkout@v6
+        with:
+          repository: obsproject/obs-studio
+          ref: ${{ env.OBS_VERSION }}
+          path: obs
+          submodules: recursive
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Compilar los gráficos (envivo.exe)
+        working-directory: cuervo/envivo
+        run: |
+          go test ./...
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go build -trimpath -ldflags="-s -w -H=windowsgui" -o ../envivo.exe .
+
+      - name: Convertir OBS en CuervoStream
+        run: python cuervo/tools/apply.py obs
+
+      - name: Configurar
+        working-directory: obs
+        run: cmake --preset windows-x64 -DENABLE_WHATSNEW=OFF "-DVIRTUALCAM_GUID=2ADDB762-DCA7-4E41-B9C8-E57606E7A296" "-DOBS_VERSION_OVERRIDE=$env:OBS_VERSION"
+
+      - name: Compilar
+        working-directory: obs
+        run: cmake --build --preset windows-x64 --config RelWithDebInfo --parallel
+
+      - name: Empaquetar
+        working-directory: obs/build_x64
+        run: |
+          cpack -C RelWithDebInfo -G ZIP
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $zip = Get-ChildItem -Filter 'obs-studio-*.zip' | Select-Object -First 1
+          New-Item -ItemType Directory salida | Out-Null
+          Expand-Archive $zip.FullName salida/CuervoStream
+          if (-not (Test-Path salida/CuervoStream/bin)) {
+            $top = Get-ChildItem salida/CuervoStream -Directory | Select-Object -First 1
+            Move-Item "$($top.FullName)/*" salida/CuervoStream
+            Remove-Item $top.FullName
+          }
+          if (-not (Test-Path salida/CuervoStream/obs-plugins)) { Write-Warning 'revisar la estructura del paquete' }
+          Copy-Item ../../cuervo/CuervoStream.cmd, ../../cuervo/LEEME.txt, ../../cuervo/LICENSE salida/CuervoStream/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: CuervoStream-windows-x64
+          path: obs/build_x64/salida
+          if-no-files-found: error

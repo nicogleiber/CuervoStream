@@ -1,0 +1,418 @@
+// EnVivo: zócalos y logos para OBS. Un solo ejecutable, sin dependencias.
+package main
+
+import (
+	"crypto/rand"
+	"embed"
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/fs"
+	"math/big"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed web
+var webFS embed.FS
+
+const port = "8765"
+
+type Live struct {
+	OnAir string `json:"onAir"`
+	Seq   int    `json:"seq"`
+	Logos bool   `json:"logos"`
+	// extras al aire
+	Clock  bool `json:"clock"`
+	Ticker bool `json:"ticker"`
+	Badge  bool `json:"badge"`
+	Social bool `json:"social"`
+	Call   Call `json:"call"`
+}
+
+type State struct {
+	Rev      int              `json:"rev"`
+	Active   string           `json:"active"`
+	Profiles []map[string]any `json:"profiles"`
+}
+
+var (
+	mu       sync.Mutex
+	state    State
+	live     = Live{Logos: true, Call: newCall()}
+	clients  = map[chan []byte]bool{} // true = conectado desde esta PC
+	dataDir  string
+	pin      string
+	timer    *time.Timer
+	fails    int
+	failFrom time.Time
+)
+
+func snapshot(local bool) []byte {
+	s := state
+	if !local {
+		s.Profiles = publicProfiles(s.Profiles)
+	}
+	b, _ := json.Marshal(map[string]any{"state": s, "live": live})
+	return b
+}
+
+// se llama con mu tomado
+func broadcast() {
+	full, public := snapshot(true), snapshot(false)
+	for c, local := range clients {
+		b := public
+		if local {
+			b = full
+		}
+		select {
+		case <-c:
+		default:
+		}
+		c <- b
+	}
+}
+
+func save() error {
+	b, err := json.MarshalIndent(state, "", " ")
+	if err != nil {
+		return err
+	}
+	tmp := filepath.Join(dataDir, "datos.tmp")
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(dataDir, "datos.json"))
+}
+
+func thirds() []map[string]any {
+	for _, p := range state.Profiles {
+		if p["id"] == state.Active {
+			list, _ := p["thirds"].([]any)
+			out := []map[string]any{}
+			for _, t := range list {
+				if m, ok := t.(map[string]any); ok {
+					out = append(out, m)
+				}
+			}
+			return out
+		}
+	}
+	return nil
+}
+
+// Act maneja lo que sale al aire: desde el panel, el celular o los atajos.
+func act(action, id string, index int, value ...int) {
+	mu.Lock()
+	defer mu.Unlock()
+	v := -1
+	if len(value) > 0 {
+		v = value[0]
+	}
+	if callAct(action, id, v) {
+		broadcast()
+		return
+	}
+	var target map[string]any
+	for i, t := range thirds() {
+		if (id != "" && t["id"] == id) || (id == "" && i == index) {
+			target = t
+		}
+	}
+	switch action {
+	case "hide":
+		live.OnAir = ""
+	case "logos":
+		live.Logos = !live.Logos
+		broadcast()
+		return
+	case "clock", "ticker", "badge", "social":
+		flag := map[string]*bool{"clock": &live.Clock, "ticker": &live.Ticker, "badge": &live.Badge, "social": &live.Social}[action]
+		*flag = !*flag
+		broadcast()
+		return
+	case "show", "toggle":
+		if target == nil {
+			return
+		}
+		tid, _ := target["id"].(string)
+		if action == "toggle" && live.OnAir == tid {
+			live.OnAir = ""
+		} else {
+			live.OnAir = tid
+		}
+	default:
+		return
+	}
+	live.Seq++
+	if timer != nil {
+		timer.Stop()
+	}
+	if secs, _ := target["autoHide"].(float64); live.OnAir != "" && secs > 0 {
+		seq := live.Seq
+		timer = time.AfterFunc(time.Duration(secs*float64(time.Second)), func() {
+			mu.Lock()
+			defer mu.Unlock()
+			if live.Seq == seq {
+				live.OnAir = ""
+				live.Seq++
+				broadcast()
+			}
+		})
+	}
+	broadcast()
+}
+
+func isLocal(r *http.Request) bool {
+	h, _, err := net.SplitHostPort(r.RemoteAddr)
+	return err == nil && net.ParseIP(h).IsLoopback()
+}
+
+func authorized(r *http.Request) bool {
+	c, err := r.Cookie("pin")
+	return isLocal(r) || (err == nil && c.Value == pin)
+}
+
+func guard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Solo se acepta "localhost" o una IP: evita que una web externa use un dominio para llegar acá.
+		host := r.Host
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		if host != "localhost" && net.ParseIP(host) == nil {
+			http.Error(w, "host no permitido", 403)
+			return
+		}
+		if o := r.Header.Get("Origin"); o != "" && r.Method != "GET" {
+			if u, err := url.Parse(o); err != nil || u.Host != r.Host {
+				http.Error(w, "origen no permitido", 403)
+				return
+			}
+		}
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src https://vdo.ninja; connect-src 'self' ws://127.0.0.1:4455 ws://localhost:4455")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "no-cache")
+		p := r.URL.Path
+		open := p == "/remote" || p == "/remote.js" || p == "/style.css" || p == "/api/login"
+		if !isLocal(r) {
+			remoteOK := open || p == "/events" || p == "/api/live"
+			if !remoteOK || (!open && !authorized(r)) {
+				http.Error(w, "no autorizado", 403)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func events(w http.ResponseWriter, r *http.Request) {
+	f, ok := w.(http.Flusher)
+	if !ok {
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	c := make(chan []byte, 1)
+	mu.Lock()
+	clients[c] = isLocal(r)
+	c <- snapshot(isLocal(r))
+	mu.Unlock()
+	defer func() { mu.Lock(); delete(clients, c); mu.Unlock() }()
+	keep := time.NewTicker(20 * time.Second)
+	defer keep.Stop()
+	for {
+		select {
+		case b := <-c:
+			fmt.Fprintf(w, "data: %s\n\n", b)
+		case <-keep.C:
+			fmt.Fprint(w, ": ok\n\n")
+		case <-r.Context().Done():
+			return
+		}
+		f.Flush()
+	}
+}
+
+func putState(w http.ResponseWriter, r *http.Request) {
+	var in State
+	if r.Method != "PUT" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&in) != nil || len(in.Profiles) == 0 {
+		http.Error(w, "datos inválidos", 400)
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if in.Rev != state.Rev {
+		http.Error(w, "otra ventana guardó antes", 409)
+		return
+	}
+	if in.Active != state.Active {
+		live.OnAir = ""
+		live.Seq++
+	}
+	in.Rev++
+	state = in
+	if err := save(); err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	broadcast()
+	json.NewEncoder(w).Encode(map[string]int{"rev": state.Rev})
+}
+
+func liveAPI(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Action, ID string
+		Value      int
+	}
+	if r.Method != "POST" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&in) != nil {
+		http.Error(w, "pedido inválido", 400)
+		return
+	}
+	act(in.Action, in.ID, -1, in.Value)
+}
+
+func login(w http.ResponseWriter, r *http.Request) {
+	mu.Lock()
+	defer mu.Unlock()
+	if time.Since(failFrom) > time.Minute {
+		fails, failFrom = 0, time.Now()
+	}
+	if fails >= 10 {
+		http.Error(w, "demasiados intentos, esperá un minuto", 429)
+		return
+	}
+	var in struct{ Pin string }
+	json.NewDecoder(http.MaxBytesReader(w, r.Body, 256)).Decode(&in)
+	if r.Method != "POST" || in.Pin != pin {
+		fails++
+		http.Error(w, "PIN incorrecto", 403)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: "pin", Value: pin, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 86400 * 30})
+}
+
+var imageExt = map[string]bool{".svg": true, ".png": true, ".jpg": true, ".jpeg": true, ".webp": true}
+
+func upload(w http.ResponseWriter, r *http.Request) {
+	ext := strings.ToLower(filepath.Ext(r.URL.Query().Get("name")))
+	if r.Method != "POST" || !imageExt[ext] {
+		http.Error(w, "usá SVG, PNG, JPG o WebP", 400)
+		return
+	}
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8<<20))
+	if err != nil {
+		http.Error(w, "archivo de más de 8 MB", 400)
+		return
+	}
+	n, _ := rand.Int(rand.Reader, big.NewInt(1<<62))
+	name := fmt.Sprintf("%x%s", n, ext)
+	if err := os.WriteFile(filepath.Join(dataDir, "media", name), b, 0o600); err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	json.NewEncoder(w).Encode(map[string]string{"url": "/media/" + name})
+}
+
+func lanURLs() []string {
+	out := []string{}
+	addrs, _ := net.InterfaceAddrs()
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil && n.IP.IsPrivate() {
+			out = append(out, "http://"+n.IP.String()+":"+port+"/remote")
+		}
+	}
+	return out
+}
+
+func loadPin() string {
+	f := filepath.Join(dataDir, "pin.txt")
+	if b, err := os.ReadFile(f); err == nil && len(strings.TrimSpace(string(b))) == 6 {
+		return strings.TrimSpace(string(b))
+	}
+	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
+	if err != nil {
+		panic(err)
+	}
+	p := fmt.Sprintf("%06d", n)
+	os.WriteFile(f, []byte(p), 0o600)
+	return p
+}
+
+func main() {
+	exe, _ := os.Executable()
+	dataDir = filepath.Join(filepath.Dir(exe), "datos")
+	if d := os.Getenv("ENVIVO_DATOS"); d != "" {
+		dataDir = d
+	}
+	for _, d := range []string{"media", "fonts"} {
+		if err := os.MkdirAll(filepath.Join(dataDir, d), 0o700); err != nil {
+			fmt.Println("No puedo escribir en", dataDir, "-", err)
+			time.Sleep(20 * time.Second)
+			return
+		}
+	}
+	pin = loadPin()
+	if b, err := os.ReadFile(filepath.Join(dataDir, "datos.json")); err == nil {
+		if err := json.Unmarshal(b, &state); err != nil {
+			fmt.Println("datos.json está dañado, no lo toco:", err)
+			time.Sleep(20 * time.Second)
+			return
+		}
+	}
+
+	web, _ := fs.Sub(webFS, "web")
+	static := http.FileServer(http.FS(web))
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			http.Redirect(w, r, "/panel", 302)
+			return
+		case "/panel", "/overlay", "/remote":
+			r.URL.Path += ".html"
+		}
+		static.ServeHTTP(w, r)
+	})
+	mux.HandleFunc("/events", events)
+	mux.HandleFunc("/api/state", putState)
+	mux.HandleFunc("/api/live", liveAPI)
+	mux.HandleFunc("/api/login", login)
+	mux.HandleFunc("/api/presence", presence)
+	mux.HandleFunc("/api/upload", upload)
+	mux.HandleFunc("/api/info", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"pin": pin, "urls": lanURLs()})
+	})
+	fontRoutes(mux)
+	extraRoutes(mux)
+	mux.Handle("/media/", http.StripPrefix("/media/", http.FileServer(http.Dir(filepath.Join(dataDir, "media")))))
+
+	quiet := len(os.Args) > 1 && os.Args[1] == "--sin-navegador"
+	ln, err := net.Listen("tcp", ":"+port)
+	if err != nil {
+		if quiet { // ya estaba abierto: OBS lo volvió a lanzar
+			return
+		}
+		fmt.Println("No pude abrir el puerto", port, "- ¿ya está abierto EnVivo?", err)
+		time.Sleep(20 * time.Second)
+		return
+	}
+	go hotkeys()
+	go watchPresence()
+	panel := "http://localhost:" + port + "/panel"
+	fmt.Println("EnVivo está funcionando. No cierres esta ventana mientras transmitís.")
+	fmt.Println("Panel:   ", panel)
+	fmt.Println("Celular: ", strings.Join(lanURLs(), "  "), " PIN:", pin)
+	if runtime.GOOS == "windows" && !quiet {
+		exec.Command("rundll32", "url.dll,FileProtocolHandler", panel).Start()
+	}
+	srv := &http.Server{Handler: guard(mux), ReadHeaderTimeout: 10 * time.Second}
+	fmt.Println(srv.Serve(ln))
+}
