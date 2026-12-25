@@ -35,7 +35,8 @@ listen(async ({ state, live }) => {
   const p = state.profiles.find(x => x.id === state.active);
   if (!p) return;
   if (state.rev !== rev) { rev = state.rev; document.getElementById('fonts').href = '/fonts/all.css?' + rev; }
-  const lk = JSON.stringify([p.logos, live.logos, p.shape]);
+  const lk = JSON.stringify([p.logos, live.logos, p.shape, p.safe]);
+  useGeneral(p);
   if (lk !== logoKey) { logoKey = lk; clearLogos(); clearLogos = live.logos ? renderLogos(stage, p.logos, f) : () => {}; }
   useGeneral(p);
   renderExtras(stage, withExtras(p), live, f);

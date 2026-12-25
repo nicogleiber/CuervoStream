@@ -69,3 +69,24 @@ dialog h2{font-size:17px;margin-bottom:10px}dialog p{white-space:pre-wrap;margin
   .subtabs{top:61px}
 }
 @media(prefers-reduced-motion:reduce){.ui button{transition:none}}
+
+/* Áreas seguras de la pantalla (muescas y barras del sistema) */
+body.ui.app{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);height:100dvh}
+.bar>*{flex:none}.bar select{max-width:200px}
+/* Modo En vivo: solo lo necesario */
+body.ui.app.live{grid-template-columns:minmax(0,1fr)}
+.live .rail,.live .inspector,.live .hint{display:none}
+.live .work{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,440px);grid-template-rows:auto 1fr;gap:12px;overflow:hidden}
+.live .tools{grid-column:1;grid-row:1}.live .canvas{grid-column:1;grid-row:2;align-self:start;min-width:0}
+.live .deck{grid-column:2;grid-row:1/3;overflow:auto;min-height:0;padding:2px 4px}
+.looks{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ui button.look{flex-direction:column;align-items:stretch;gap:3px;padding:8px}
+.ui button.look.sel{background:var(--muted);border:2px solid var(--accent)}
+.look .sw{display:block;text-align:left;padding:5px 8px;border-radius:4px;font-size:13px;white-space:nowrap;overflow:hidden}
+@media(max-width:1000px){
+  body.ui.app.live{display:flex;height:auto;overflow:auto}
+  .live .work{display:flex;flex-direction:column;overflow:visible;padding:0}
+  .live .canvas{align-self:stretch;overflow:hidden}
+  .live .deck{order:1;overflow:visible}.live .tools{order:2}.live .canvas{order:3;margin-bottom:12px}
+  .bar .brand{display:none}
+}

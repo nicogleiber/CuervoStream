@@ -33,11 +33,12 @@ function renderThird(stage, t, f) {
   if (t.idle !== 'nada') box.classList.add('moving');
   const p = t[f], W = f === 'v' ? 1080 : 1920, align = p.align || t.align;
   box.dataset.el = 'third';
-  const width = Math.min(t.width, (W - 2 * p.margin) / p.scale);
-  box.style.cssText = `width:${width}px;bottom:calc(${p.bottom}px + var(--tick, 0px));--k:${t.intensity};--sh:0 8px 16px #0009;scale:${p.scale};`;
+  const a = area(f), margin = Math.max(p.margin, a.x), bottom = Math.max(p.bottom, a.bottom);
+  const width = Math.min(t.width, (W - 2 * margin) / p.scale);
+  box.style.cssText = `width:${width}px;bottom:calc(${bottom}px + var(--tick, 0px));--k:${t.intensity};--sh:0 8px 16px #0009;scale:${p.scale};`;
   if (align === 'center') { box.style.left = (W - width) / 2 + 'px'; box.style.transformOrigin = '50% 100%'; }
-  else if (align === 'right') { box.style.right = p.margin + 'px'; box.style.transformOrigin = '100% 100%'; }
-  else { box.style.left = p.margin + 'px'; box.style.transformOrigin = '0 100%'; }
+  else if (align === 'right') { box.style.right = margin + 'px'; box.style.transformOrigin = '100% 100%'; }
+  else { box.style.left = margin + 'px'; box.style.transformOrigin = '0 100%'; }
   const inner = el('div', 'in', box);
   for (const l of t.lines) {
     const line = el('div', 'line', inner);
@@ -133,13 +134,13 @@ function runFx(node, kind, corner) {
 
 // Devuelve una función para desarmar (frena los temporizadores).
 function renderLogos(stage, logos, f) {
-  const timers = [], W = logos.size[f], M = logos.margin[f];
+  const timers = [], W = logos.size[f], a = area(f), M = Math.max(logos.margin[f], a.x), SW = f === 'v' ? 1080 : 1920, SH = f === 'v' ? 1920 : 1080;
   const place = (pos, l) => {
     const n = el('div', 'logo', stage);
     n.dataset.el = l === logos.canal ? 'logo-canal' : 'logo-programa';
-    n.style.cssText = `width:${W}px;height:${W}px;${pos[0] === 'a' ? 'top:' + M + 'px' : `bottom:calc(${M}px + var(--tick, 0px))`};${pos[1] === 'i' ? 'left' : 'right'}:${M}px`;
+    n.style.cssText = `width:${W}px;height:${W}px;${pos[0] === 'a' ? 'top:' + Math.max(logos.margin[f], a.top) + 'px' : `bottom:calc(${Math.max(logos.margin[f], a.bottom)}px + var(--tick, 0px))`};${pos[1] === 'i' ? 'left' : 'right'}:${M}px`;
     const free = l.free?.[f];
-    if (free) Object.assign(n.style, { left: free.x + 'px', top: free.y + 'px', right: 'auto', bottom: 'auto' });
+    if (free) Object.assign(n.style, { left: clampNum(free.x, a.x, SW - a.x - W) + 'px', top: clampNum(free.y, a.top, SH - a.bottom - W) + 'px', right: 'auto', bottom: 'auto' });
     el('div', 'mot', n); return n;
   };
   const face = (mot, l) => {
@@ -191,7 +192,7 @@ const post = (url, body) => fetch(url, { method: 'POST', body: JSON.stringify(bo
 
 /* ---------- Extras: reloj y clima, cinta, EN VIVO, redes con QR ---------- */
 const newExtras = () => ({
-  clock: { style: 'bloque', show: 'ambos', accent: '#e5383b', shape: null, pos: 'ad', every: 8, scale: 1, bg: '#1d2333', fg: '#ffffff', cities: [{ name: 'Buenos Aires', lat: -34.6037, lon: -58.3816 }] },
+  clock: { style: 'bloque', show: 'ambos', accent: '#e5383b', shape: null, pos: 'ad', every: 8, scale: 1, bg: '#1d2333', fg: '#ffffff', showCity: true, solid: true, cities: [{ name: 'Buenos Aires', lat: -34.6037, lon: -58.3816 }] },
   ticker: { scale: 1, shape: null, source: 'propios', label: 'AHORA', text: 'Escribí acá tus titulares, uno por línea', rss: '', speed: 110, bg: '#1d2333', fg: '#ffffff', labelBg: '#e5383b', h: 0, v: 230 },
   badge: { shape: null, text: 'EN VIVO', pos: 'ai', bg: '#e5383b', fg: '#ffffff', scale: 1 },
   social: { style: 'tarjeta', shape: null, title: 'Seguinos', text: '@tucanal', url: '', pos: 'bd', scale: 1, bg: '#1d2333', fg: '#ffffff' }
@@ -210,7 +211,8 @@ function qrSvg(text) {
 function renderExtras(stage, profile, live, f) {
   const x = profile.extras, L = profile.logos;
   const tickerOn = live.ticker;
-  stage.style.setProperty('--tick', tickerOn ? x.ticker[f] + 64 * (x.ticker.scale || 1) + 'px' : '0px');
+  const a = area(f), tickAt = Math.max(x.ticker[f], a.bottom);
+  stage.style.setProperty('--tick', tickerOn ? tickAt + 64 * (x.ticker.scale || 1) + 'px' : '0px');
   const have = stage._extras ||= {};
   const part = (key, on, cfg, build) => {
     const id = on ? JSON.stringify(cfg) : '';
@@ -219,6 +221,12 @@ function renderExtras(stage, profile, live, f) {
     if (!on) return;
     const node = el('div', 'x x-' + key, stage); node.dataset.el = key; const stop = build(node) || (() => {});
     if (cfg[0].font) node.style.fontFamily = `"${cfg[0].font}", Arial, sans-serif`;
+    const free = cfg[0].free?.[f];
+    if (free) { // ya armado, se conoce su tamaño y se puede meter dentro del área segura
+      const z = cfg[0].scale || 1, W = f === 'v' ? 1080 : 1920, H = f === 'v' ? 1920 : 1080;
+      node.style.left = clampNum(free.x, a.x, W - a.x - node.offsetWidth * z) / z + 'px';
+      node.style.top = clampNum(free.y, a.top, H - a.bottom - node.offsetHeight * z) / z + 'px';
+    }
     have[key] = { id, stop: () => { stop(); node.remove(); } };
   };
   // Los extras de una misma esquina se apilan sin pisar a los logos.
@@ -230,12 +238,12 @@ function renderExtras(stage, profile, live, f) {
     let stack = stage.querySelector(`.stack[data-pos="${pos}"]`);
     if (!stack) { stack = el('div', 'stack', stage); stack.dataset.pos = pos; }
     const logo = live.logos && [L.canal, L.programa].some(l => l.on && l.src && !(L.shared ? L.canal : l).free?.[f] && (L.shared ? L.canal.pos : l.pos) === pos);
-    const gap = M + (logo ? L.size[f] + 16 : 0);
-    stack.style.cssText = `${pos[0] === 'a' ? 'top:' + gap + 'px' : `bottom:calc(${gap}px + var(--tick))`};${pos[1] === 'i' ? 'left' : 'right'}:${M}px;align-items:${pos[1] === 'i' ? 'flex-start' : 'flex-end'}`;
+    const side = Math.max(M, a.x), gap = Math.max(M, pos[0] === 'a' ? a.top : a.bottom) + (logo ? L.size[f] + 16 : 0);
+    stack.style.cssText = `${pos[0] === 'a' ? 'top:' + gap + 'px' : `bottom:calc(${gap}px + var(--tick))`};${pos[1] === 'i' ? 'left' : 'right'}:${side}px;align-items:${pos[1] === 'i' ? 'flex-start' : 'flex-end'}`;
     node.style.zoom = scale;
     stack.append(node);
   };
-  const layout = [profile.shape, L.canal.free, L.programa.free, L.margin[f], L.size[f], L.shared, live.logos, L.canal.pos, L.programa.pos, L.canal.on, L.programa.on];
+  const layout = [safeOn, profile.shape, L.canal.free, L.programa.free, L.margin[f], L.size[f], L.shared, live.logos, L.canal.pos, L.programa.pos, L.canal.on, L.programa.on];
 
   part('badge', live.badge, [x.badge, layout], n => {
     corner(n, x.badge); n.style.background = x.badge.bg; n.style.color = x.badge.fg;
@@ -246,7 +254,11 @@ function renderExtras(stage, profile, live, f) {
   part('clock', live.clock, [x.clock, layout], n => {
     const c = x.clock; corner(n, c); n.classList.add('ck-' + c.style, 'show-' + c.show); n.style.color = c.fg; n.style.setProperty('--bg', c.bg); n.style.setProperty('--accent', c.accent);
     const time = el('b', '', n), info = el('div', 'info', n), place = el('div', 'place', info), credit = el('small', '', info);
-    for (const part of c.style === 'dividido' ? [time, info] : c.style === 'minimal' ? [] : [n]) applyShape(part, c.shape);
+    const bare = c.style === 'minimal' || (c.style === 'simple' && !c.solid);
+    n.classList.toggle('bare', bare);
+    for (const part of c.style === 'dividido' ? [time, info] : bare ? [] : [n]) applyShape(part, c.shape);
+    // Con una sola ciudad se puede ocultar su nombre; con varias hace falta para saber cuál es.
+    const named = c.cities.length > 1 || c.showCity !== false;
     const tick = () => time.textContent = new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
     let i = 0, alive = true;
     const show = async () => {
@@ -255,7 +267,9 @@ function renderExtras(stage, profile, live, f) {
       const r = await fetch(`/api/weather?lat=${city.lat}&lon=${city.lon}`).catch(() => null);
       if (!alive) return;
       const w = r && r.ok ? await r.json() : null;
-      place.textContent = w ? `${skyIcon(w.symbol)} ${Math.round(w.temp)}°  ${city.name}` : city.name;
+      const name = named ? city.name : '';
+      place.textContent = w ? [c.style === 'simple' ? '' : skyIcon(w.symbol), Math.round(w.temp) + '°', name].filter(Boolean).join(c.style === 'simple' ? ' ' : '  ') : name;
+      info.hidden = !place.textContent;
       credit.textContent = w ? 'Datos: MET Norway' : '';
     };
     tick(); show();
@@ -272,9 +286,9 @@ function renderExtras(stage, profile, live, f) {
     n.animate([{ opacity: 0, scale: .8 }, { opacity: 1, scale: 1 }], { duration: 400, easing: 'ease-out' });
   });
 
-  part('ticker', tickerOn, [x.ticker, f, profile.shape], n => {
-    const t = x.ticker; const z = t.scale || 1; n.style.cssText = `zoom:${z};bottom:${t[f] / z}px;background:${t.bg};color:${t.fg}`;
-    if (t.shape || generalShape) { applyShape(n, t.shape); n.style.left = n.style.right = '12px'; }
+  part('ticker', tickerOn, [x.ticker, f, profile.shape, safeOn], n => {
+    const t = x.ticker; const z = t.scale || 1; n.style.cssText = `zoom:${z};bottom:${tickAt / z}px;padding:0 ${a.x / z}px;background:${t.bg};color:${t.fg}`;
+    if (t.shape || generalShape) { applyShape(n, t.shape); n.style.left = n.style.right = Math.max(12, a.x) / z + 'px'; n.style.padding = '0'; }
     if (t.label) { const l = el('b', '', n); l.textContent = t.label; l.style.background = t.labelBg; }
     const win = el('div', 'win', n), track = el('div', 'track', win);
     let alive = true, news = [];
@@ -293,8 +307,8 @@ function renderExtras(stage, profile, live, f) {
       track.animate([{ translate: from + 'px' }, { translate: -track.scrollWidth + 'px' }], { duration: dist / Math.max(30, t.speed) * 1000 }).finished.then(run, () => {});
     };
     load().then(run);
-    const a = setInterval(load, 5 * 60000);
-    return () => { alive = false; clearInterval(a); };
+    const timer = setInterval(load, 5 * 60000);
+    return () => { alive = false; clearInterval(timer); };
   });
 }
 
@@ -303,6 +317,12 @@ const newShape = (kind = 'round', r = 16) => ({ kind, r: [r, r, r, r] });
 const PRESETS = { plantilla: 'Según cada plantilla', minimal: 'Minimalista', cuadrado: 'Cuadrado', redondeado: 'Redondeado', pildora: 'Muy redondeado', cortado: 'Cortado en diagonal' };
 const presetShape = p => ({ plantilla: null, minimal: newShape('round', 6), cuadrado: newShape('round', 0), redondeado: newShape('round', 22), pildora: newShape('round', 999), cortado: newShape('cut', 22) })[p];
 let generalShape = null; // lo fija quien dibuja, según el programa
+
+/* ---------- Áreas seguras: nada se dibuja donde la pantalla o las redes lo pueden tapar ---------- */
+const SAFE = { h: { x: 96, top: 54, bottom: 54 }, v: { x: 54, top: 150, bottom: 230 } };
+let safeOn = true;
+const area = f => safeOn ? SAFE[f] : { x: 0, top: 0, bottom: 0 };
+const clampNum = (n, a, b) => Math.max(a, Math.min(n, Math.max(a, b)));
 
 function applyShape(node, own, max = 999) {
   const s = own || generalShape;
@@ -319,4 +339,39 @@ function applyShape(node, own, max = 999) {
   }
   return node;
 }
-const useGeneral = p => generalShape = p.shape || null;
+const useGeneral = p => { generalShape = p.shape || null; safeOn = p.safe !== false; };
+
+/* ---------- Estilos completos: visten todos los gráficos de una vez ---------- */
+// [nombre, plantilla de zócalo, tipografía, fondo principal, texto, fondo secundario, texto, acento, forma, reloj, redes]
+const LOOKS = {
+  cuervo: ['Cuervo', 'minimal', 'Segoe UI', '#3f45c4', '#ffffff', '#0c0c16', '#ffffff', '#9b1b30', 'minimal', 'fila', 'tarjeta'],
+  noticiero: ['Noticiero', 'noticiero', 'Arial', '#c1121f', '#ffffff', '#f4f4f5', '#14213d', '#c1121f', 'cuadrado', 'dividido', 'tarjeta'],
+  deportivo: ['Deportivo', 'deportivo', 'Bahnschrift', '#ffd60a', '#111111', '#111827', '#ffffff', '#ffd60a', 'cortado', 'fila', 'tarjeta'],
+  neon: ['Neón', 'neon', 'Trebuchet MS', '#22d3ee', '#ffffff', '#d946ef', '#ffffff', '#22d3ee', 'redondeado', 'bloque', 'vertical'],
+  simple: ['Minimalista', 'minimal', 'Segoe UI', '#ffffff', '#ffffff', '#9ca3af', '#ffffff', '#ffffff', 'minimal', 'simple', 'minimal'],
+  elegante: ['Elegante', 'noticiero', 'Georgia', '#14110f', '#f5e6c4', '#c8a45d', '#14110f', '#c8a45d', 'cuadrado', 'bloque', 'tarjeta'],
+  claro: ['Claro', 'energico', 'Verdana', '#ffffff', '#111827', '#2563eb', '#ffffff', '#2563eb', 'redondeado', 'fila', 'tarjeta'],
+  calido: ['Cálido', 'liquido', 'Trebuchet MS', '#e8590c', '#ffffff', '#5c2b12', '#fff4e6', '#ffd43b', 'pildora', 'bloque', 'vertical']
+};
+// Estilos cuyos carteles usan un fondo propio en vez del color secundario del zócalo.
+const PANEL = { neon: ['#160b26', '#ffffff'], simple: ['#111318', '#ffffff'] };
+function styleThird(t, key) {
+  const [, style, font, bg, fg, bg2, fg2] = LOOKS[key];
+  Object.assign(t, { style, shape: null });
+  t.lines.forEach((l, i) => Object.assign(l, { font, bg: i ? bg2 : bg, fg: i ? fg2 : fg, shape: null }));
+}
+function applyLook(p, key) {
+  const [, , font, bg, fg, bg2, fg2, accent, shape, clock, social] = LOOKS[key], x = p.extras;
+  p.look = key; p.preset = shape; p.shape = presetShape(shape);
+  p.thirds.forEach(t => styleThird(t, key));
+  const [panel, ink] = PANEL[key] || [bg2, fg2], base = { bg: panel, fg: ink, font, shape: null };
+  Object.assign(x.clock, base, { accent, style: clock, solid: clock !== 'simple' });
+  Object.assign(x.social, base, { style: social });
+  Object.assign(x.ticker, base, { labelBg: accent });
+  // El rótulo de la cinta y el cartel van en blanco: con acento claro se usa el color principal.
+  const dark = c => { const n = parseInt(c.slice(1), 16); return (n >> 16) * .299 + (n >> 8 & 255) * .587 + (n & 255) * .114 < 150; };
+  const strong = [accent, bg, bg2].find(dark) || '#9b1b30';
+  x.ticker.labelBg = strong;
+  Object.assign(x.badge, { bg: strong, fg: '#ffffff', font, shape: null });
+  if (p.call) Object.assign(p.call, { bg: dark(panel) ? panel : '#111318', border: accent, nameBg: bg, nameFg: fg, nameFont: font, shape: null });
+}

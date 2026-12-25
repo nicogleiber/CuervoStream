@@ -32,8 +32,8 @@ function drawSelection() {
 
 // Guarda la posición nueva según cómo se ubica cada elemento.
 function move(key, r) {
-  const p = profile(), W = fmt === 'v' ? 1080 : 1920, H = fmt === 'v' ? 1920 : 1080;
-  r.x = Math.round(Math.min(Math.max(0, r.x), Math.max(0, W - r.w))); r.y = Math.round(Math.min(Math.max(0, r.y), Math.max(0, H - r.h)));
+  const p = profile(), W = fmt === 'v' ? 1080 : 1920, H = fmt === 'v' ? 1920 : 1080, a = area(fmt);
+  r.x = Math.round(clampNum(r.x, a.x, W - a.x - r.w)); r.y = Math.round(clampNum(r.y, a.top, H - a.bottom - r.h));
   const tick = parseFloat(pstage.style.getPropertyValue('--tick')) || 0;
   if (key === 'third') {
     const t = third(), pos = t[fmt], center = r.x + r.w / 2;
@@ -56,15 +56,16 @@ function resize(key, from, to) {
 }
 // Imanes: márgenes y centro de la pantalla, con línea guía.
 function magnet(r) {
-  const k = +pv.dataset.scale, W = fmt === 'v' ? 1080 : 1920, H = fmt === 'v' ? 1920 : 1080, M = profile().logos.margin[fmt];
+  const k = +pv.dataset.scale, W = fmt === 'v' ? 1080 : 1920, H = fmt === 'v' ? 1920 : 1080, a = area(fmt), m = profile().logos.margin[fmt], L = Math.max(m, a.x), T = Math.max(m, a.top), B = Math.max(m, a.bottom);
   pv.querySelectorAll('.guide').forEach(n => n.remove());
   const line = (vertical, at) => { const g = el('div', 'guide', pv); Object.assign(g.style, vertical ? { left: at * k + 'px', top: 0, width: '1px', height: '100%' } : { top: at * k + 'px', left: 0, height: '1px', width: '100%' }); };
-  for (const [target, at] of [[M, M], [(W - r.w) / 2, W / 2], [W - M - r.w, W - M]]) if (Math.abs(r.x - target) < SNAP) { r.x = target; line(true, at); break; }
-  for (const [target, at] of [[M, M], [(H - r.h) / 2, H / 2], [H - M - r.h, H - M]]) if (Math.abs(r.y - target) < SNAP) { r.y = target; line(false, at); break; }
+  for (const [target, at] of [[L, L], [(W - r.w) / 2, W / 2], [W - L - r.w, W - L]]) if (Math.abs(r.x - target) < SNAP) { r.x = target; line(true, at); break; }
+  for (const [target, at] of [[T, T], [(H - r.h) / 2, H / 2], [H - B - r.h, H - B]]) if (Math.abs(r.y - target) < SNAP) { r.y = target; line(false, at); break; }
   return r;
 }
 
 pv.addEventListener('pointerdown', e => {
+  if (mode !== 'config') return;
   const handle = e.target.closest('.selbox i'), inBox = e.target.closest('.selbox');
   let key = inBox ? picked : null;
   if (!key) {

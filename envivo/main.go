@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -202,7 +203,7 @@ func guard(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "no-cache")
 		p := r.URL.Path
-		open := p == "/remote" || p == "/remote.js" || p == "/style.css" || p == "/api/login"
+		open := p == "/remote" || p == "/remote.js" || p == "/live.js" || p == "/style.css" || p == "/api/login"
 		if !isLocal(r) {
 			remoteOK := open || p == "/events" || p == "/api/live"
 			if !remoteOK || (!open && !authorized(r)) {
@@ -271,12 +272,53 @@ func liveAPI(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Action, ID string
 		Value      int
+		Line       int
+		Text       string
 	}
 	if r.Method != "POST" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&in) != nil {
 		http.Error(w, "pedido inválido", 400)
 		return
 	}
+	if in.Action == "text" {
+		if err := setText(in.ID, in.Line, in.Text); err != nil {
+			http.Error(w, err.Error(), 400)
+		}
+		return
+	}
 	act(in.Action, in.ID, -1, in.Value)
+}
+
+// setText es lo único del diseño que se puede cambiar desde el celular: el texto de una línea de zócalo.
+func setText(id string, line int, text string) error {
+	if r := []rune(text); len(r) > 200 {
+		text = string(r[:200])
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, t := range thirds() {
+		if t["id"] != id {
+			continue
+		}
+		lines, _ := t["lines"].([]any)
+		if line < 0 || line >= len(lines) {
+			break
+		}
+		l, ok := lines[line].(map[string]any)
+		if !ok {
+			break
+		}
+		if l["text"] == text {
+			return nil
+		}
+		l["text"] = text
+		state.Rev++
+		if err := save(); err != nil {
+			return err
+		}
+		broadcast()
+		return nil
+	}
+	return errors.New("no existe esa línea")
 }
 
 func login(w http.ResponseWriter, r *http.Request) {

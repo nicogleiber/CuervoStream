@@ -6,11 +6,14 @@ CUERVOSTREAM - etapa 1 (basado en OBS Studio 33, software libre GPL v2)
 3. El panel "Gráficos e invitados" aparece a la derecha, y la capa de gráficos ya está en tu escena.
    En otra escena: Herramientas > Agregar gráficos a esta escena.
    Poné la cámara DEBAJO de "CuervoStream gráficos" en la lista de fuentes.
+   A la vista: botones para mostrar u ocultar y los textos. Colores, tamaños, estilos y
+   demás están en "Configuración". El celular solo muestra, oculta y cambia textos.
 4. Firewall: permití solo redes privadas (hace falta para manejarlo desde el celular).
 5. Cámara virtual (la usa el conductor para invitados): como administrador, una sola vez,
    data\obs-plugins\win-dshow\virtualcam-install.bat
    Si después borrás la carpeta, corré antes virtualcam-uninstall.bat.
 
+Temperatura: datos de MET Norway (api.met.no).
 No se actualiza solo. Tu OBS, si lo tenés, no se toca.
 Falta (próximas etapas): barra lateral y modos Simple/Avanzado, vertical, varios destinos,
 asistente inicial e importador de escenas.

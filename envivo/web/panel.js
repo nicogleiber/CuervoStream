@@ -1,14 +1,17 @@
 const $ = id => document.getElementById(id);
 let S = null, live = {}, sel = null, fmt = 'h', fonts = { installed: [], google: [] }, clearLogos = () => {}, pbox = null;
 let saveTimer = null, saving = false, dirty = false, pstage = null, director = null;
-let tab = 'vivo', view = 'auto', picked = null;
+// mode: 'live' es lo que se usa transmitiendo; 'config' es todo el diseño.
+let mode = 'live', tab = 'estilos', view = 'design', picked = null;
 const openPanels = new Set(['l0']);
 const profile = () => S.profiles.find(p => p.id === S.active) || S.profiles[0];
 const third = () => profile().thirds.find(t => t.id === sel) || profile().thirds[0];
 const complete = p => withCall(withExtras(p));
 
 const ICONS = {
-  vivo: '<circle cx="12" cy="12" r="3"/><path d="M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/>',
+  estilos: '<path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.500-2s0-2.500 2-2.500H18a3 3 0 0 0 3-3C21 7 17 3 12 3z"/><circle cx="7.500" cy="11" r="1"/><circle cx="11" cy="7.500" r="1"/><circle cx="15.500" cy="8.500" r="1"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
+  back: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
   zocalos: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 14h10M7 17h6"/>',
   logos: '<circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4z"/>',
   reloj: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -21,7 +24,7 @@ const ICONS = {
   link: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>',
   play: '<path d="M7 5l12 7-12 7z"/>'
 };
-const TABS = { vivo: 'En vivo', zocalos: 'Zócalo', logos: 'Logos', reloj: 'Reloj y QR', carteles: 'Carteles', invitados: 'Invitados', ajustes: 'Ajustes' };
+const TABS = { estilos: 'Estilos', zocalos: 'Zócalo', logos: 'Logos', reloj: 'Reloj y QR', carteles: 'Carteles', invitados: 'Invitados', ajustes: 'Ajustes' };
 // Paneles con más de un elemento: primero se elige cuál.
 const ITEMS = { logos: { canal: 'Canal', programa: 'Programa' }, reloj: { clock: 'Reloj y temperatura', social: 'Redes y QR' }, carteles: { badge: 'EN VIVO', ticker: 'Cinta' } };
 const P = { tamano: 'Tamaño', color: 'Color', tipo: 'Tipografía', forma: 'Forma', posicion: 'Alineación' };
@@ -166,34 +169,41 @@ async function help() {
 /* ---------- barra y pestañas ---------- */
 function drawTop() {
   const top = $('top'), was = $('status')?.textContent || ''; top.textContent = '';
+  document.body.classList.toggle('live', mode === 'live'); document.body.classList.toggle('config', mode === 'config');
   const mark = el('img', '', top); mark.src = '/cuervo.svg'; mark.alt = ''; mark.height = 30;
-  el('strong', '', top).textContent = 'CuervoStream';
+  el('strong', 'brand', top).textContent = 'CuervoStream';
   const s = el('select', '', top); s.setAttribute('aria-label', 'Programa');
   for (const p of S.profiles) { const o = el('option', '', s); o.value = p.id; o.textContent = p.name; }
   s.value = profile().id; s.onchange = () => { S.active = s.value; sel = null; picked = null; changed(true); };
-  button(top, 'Nuevo programa', () => ask('Nombre del programa nuevo', '', n => { const p = complete(newProfile(n)); S.profiles.push(p); S.active = p.id; changed(true); }));
-  button(top, 'Renombrar', () => ask('Nombre del programa', profile().name, n => { profile().name = n; changed(true); }));
+  if (mode === 'config') {
+    button(top, 'Nuevo programa', () => ask('Nombre del programa nuevo', '', n => { const p = complete(newProfile(n)); S.profiles.push(p); S.active = p.id; changed(true); }));
+    button(top, 'Renombrar', () => ask('Nombre del programa', profile().name, n => { profile().name = n; changed(true); }));
+  }
   el('span', 'spacer', top);
   el('span', '', top).id = 'status'; status(was);
-  const u = button(top, '', undo, 'ghost', 'undo'); u.title = 'Deshacer (Ctrl+Z)'; u.setAttribute('aria-label', 'Deshacer'); u.disabled = !past.length;
-  const r = button(top, '', redo, 'ghost', 'redo'); r.title = 'Rehacer (Ctrl+Y)'; r.setAttribute('aria-label', 'Rehacer'); r.disabled = !future.length;
-  button(top, 'Conectar', help, '', 'link');
+  if (mode === 'config') {
+    const u = button(top, '', undo, 'ghost', 'undo'); u.title = 'Deshacer (Ctrl+Z)'; u.setAttribute('aria-label', 'Deshacer'); u.disabled = !past.length;
+    const r = button(top, '', redo, 'ghost', 'redo'); r.title = 'Rehacer (Ctrl+Y)'; r.setAttribute('aria-label', 'Rehacer'); r.disabled = !future.length;
+    button(top, 'Conectar', help, '', 'link');
+    button(top, 'Volver a En vivo', () => setMode('live'), 'main', 'back');
+  } else button(top, 'Configuración', () => setMode('config'), '', 'gear');
 }
-function go(t, i) { tab = t; if (i) item[t] = i; drawRail(); drawPreview(); drawInspector(); drawDeck(); }
+function setMode(m) { mode = m; picked = null; drawAll(); }
+function go(t, i) { mode = 'config'; tab = t; if (i) item[t] = i; drawAll(); }
 function drawRail() {
   const rail = $('rail'); rail.textContent = ''; document.body.dataset.tab = tab;
   for (const [k, name] of Object.entries(TABS)) {
-    const b = button(rail, name, () => { picked = null; go(k); }, '', k);
+    const b = button(rail, name, () => { picked = null; tab = k; drawRail(); drawPreview(); drawInspector(); drawDeck(); }, '', k);
     b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', tab === k);
   }
 }
 
 /* ---------- vista previa ---------- */
 // "auto": en la pestaña En vivo se ve lo que está al aire; en las demás, todo lo editable.
-const designing = () => view === 'design' || (view === 'auto' && tab !== 'vivo');
+const designing = () => mode === 'config' && view === 'design';
 function drawPreview() {
   const box = $('preview'), W = fmt === 'v' ? 1080 : 1920, H = fmt === 'v' ? 1920 : 1080;
-  const avail = box.parentElement.clientWidth, maxH = Math.max(300, innerHeight - (tab === 'vivo' ? 380 : 260));
+  const avail = box.parentElement.clientWidth, maxH = Math.max(300, innerHeight - (mode === 'live' ? 150 : 330));
   const scale = Math.min(avail / W, (fmt === 'v' ? Math.max(maxH, 460) : maxH) / H);
   box.style.width = W * scale + 'px'; box.style.height = H * scale + 'px'; box.dataset.scale = scale;
   clearLogos(); if (pbox) clearInterval(pbox._timer);
@@ -211,6 +221,7 @@ function drawPreview() {
   renderExtras(stage, p, seen, fmt);
   const onAir = p.thirds.find(t => t.id === live.onAir), shown = all ? third() : onAir;
   pbox = shown ? renderThird(stage, shown, fmt) : null;
+  if (safeOn && mode === 'config') { const a = area(fmt); Object.assign(el('div', 'safe', stage).style, { left: a.x + 'px', right: a.x + 'px', top: a.top + 'px', bottom: a.bottom + 'px' }); }
   drawTools();
   if (window.drawSelection) drawSelection();
 }
@@ -218,45 +229,23 @@ function drawTools() {
   const bar = $('tools'); bar.textContent = '';
   const seg = (items, value, set) => { const g = el('div', 'seg', bar); for (const [k, t] of items) { const b = button(g, t, () => set(k), value === k ? 'sel' : ''); b.setAttribute('aria-pressed', value === k); } };
   seg([['h', 'Horizontal'], ['v', 'Vertical']], fmt, k => { fmt = k; drawPreview(); drawInspector(); });
-  seg([['air', 'Al aire'], ['design', 'Diseño']], designing() ? 'design' : 'air', k => { view = k; drawPreview(); });
-  if (tab === 'zocalos' && pbox) {
+  if (mode === 'config') seg([['air', 'Al aire'], ['design', 'Diseño']], view === 'design' ? 'design' : 'air', k => { view = k; drawPreview(); });
+  if (mode === 'config' && tab === 'zocalos' && pbox) {
     button(bar, 'Probar entrada', () => animateThird(pbox, third().inAnim, false), '', 'play');
     button(bar, 'Probar salida', () => animateThird(pbox, third().outAnim, true).then(() => setTimeout(drawPreview, 500)), '', 'play');
   }
 }
 
 /* ---------- controles de vivo (siempre a mano) ---------- */
-const LAYOUTS = { off: 'Sin invitados', iguales: 'Partes iguales', grande: 'Uno grande', pip: 'Cuadro en cuadro' };
-const liveAct = (action, id, value) => post('/api/live', { action, id, value });
+const liveAct = (action, id, value) => sendLive({ action, id, value });
 function toggle(parent, text, on, fn) {
   const b = button(parent, text, fn, on ? 'on' : ''); b.setAttribute('aria-pressed', !!on);
   if (on) el('span', 'badge', b).textContent = 'AL AIRE';
   return b;
 }
 function drawDeck() {
-  const d = $('deck'); if (!S) return; d.textContent = '';
-  const z = el('div', 'group', d); el('h3', '', z).textContent = 'Zócalos';
-  profile().thirds.forEach((t, n) => toggle(z, `${n + 1}. ${t.name}`, live.onAir === t.id, () => liveAct('toggle', t.id)));
-  button(z, 'Ocultar', () => liveAct('hide'), 'ghost');
-  const c = el('div', 'group', d); el('h3', '', c).textContent = 'En pantalla';
-  toggle(c, 'Logos', live.logos, () => liveAct('logos'));
-  for (const [k, name] of [['badge', 'Cartel EN VIVO'], ['clock', 'Reloj y clima'], ['ticker', 'Cinta'], ['social', 'Redes y QR']]) toggle(c, name, live[k], () => liveAct(k));
-  const cfg = profile().call, call = live.call;
-  if (!cfg.enabled || !call) return;
-  const lay = el('div', 'group', d); el('h3', '', lay).textContent = 'Invitados';
-  for (const [k, t] of Object.entries(LAYOUTS)) button(lay, t, () => liveAct('layout', k), call.layout === k ? 'sel' : '');
-  button(lay, 'Fondo y marcos', () => liveAct('frame'), call.frame ? 'sel' : '');
-  button(lay, 'Nombres', () => liveAct('names'), call.names ? 'sel' : '');
-  button(lay, 'Destacarme', () => liveAct('featured', 'host'), call.featured === 'host' ? 'sel' : '');
-  cfg.guests.forEach((g, i) => {
-    const id = SLOTS[i], here = call.present[id], row = el('div', 'group', d);
-    el('strong', '', row).textContent = `${g.name}: ${here ? (call.on[id] ? 'al aire' : 'en sala de espera') : 'no conectado'}`;
-    toggle(row, call.on[id] ? 'Sacar' : 'Poner al aire', call.on[id], () => liveAct('guest', id));
-    button(row, call.mute[id] ? 'Activar audio' : 'Silenciar', () => liveAct('mute', id), call.mute[id] ? 'sel' : '');
-    button(row, 'Destacar', () => liveAct('featured', id), call.featured === id ? 'sel' : '');
-    const vol = el('input', '', row); vol.type = 'range'; vol.min = 0; vol.max = 100; vol.value = call.vol[id] ?? 100; vol.setAttribute('aria-label', 'Volumen de ' + g.name);
-    vol.onchange = () => liveAct('vol', id, +vol.value);
-  });
+  if (!S) return;
+  liveControls($('deck'), profile(), live, { texts: mode === 'live' });
 }
 
 /* ---------- panel de propiedades: un panel por elemento, una pestaña por propiedad ---------- */
@@ -277,16 +266,24 @@ function drawInspector() {
     const b = button(tabs, name, () => { prop[tab] = k; drawInspector(); });
     b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', current() === k);
   }
-  ({ vivo: panelLive, zocalos: panelThirds, logos: panelLogos, reloj: panelExtra, carteles: panelExtra, invitados: panelGuests, ajustes: panelSettings })[tab](body, head);
+  ({ estilos: panelLooks, zocalos: panelThirds, logos: panelLogos, reloj: panelExtra, carteles: panelExtra, invitados: panelGuests, ajustes: panelSettings })[tab](body, head);
   $('room').hidden = !(tab === 'invitados' && current() === 'mensajes' && profile().call.enabled);
   if (!$('room').hidden) drawRoom(profile().call);
   head.parentElement.scrollTop = scroll;
 }
-function panelLive(body) {
-  el('p', '', body).textContent = 'Los controles de la transmisión están debajo de la vista previa y siguen visibles en todos los paneles.';
-  const g = group(body, 'Editar un elemento');
-  for (const [name, t, i] of [['Zócalo', 'zocalos'], ['Logos', 'logos'], ['Reloj y temperatura', 'reloj', 'clock'], ['Redes y QR', 'reloj', 'social'], ['Cartel EN VIVO', 'carteles', 'badge'], ['Cinta de texto', 'carteles', 'ticker'], ['Invitados', 'invitados']])
-    button(g, name, () => go(t, i));
+function panelLooks(body) {
+  note(body, 'Un toque cambia zócalos, reloj, cartel, cinta, redes e invitados. Los textos y los logos no se tocan.');
+  const grid = el('div', 'looks', body);
+  for (const [k, [name, , font, bg, fg, bg2, fg2, accent]] of Object.entries(LOOKS)) {
+    const on = profile().look === k;
+    const b = button(grid, '', () => { applyLook(profile(), k); changed(true); toast(`Estilo ${name} aplicado`, true); }, on ? 'look sel' : 'look');
+    b.setAttribute('aria-pressed', on);
+    const one = el('span', 'sw', b), two = el('span', 'sw', b);
+    one.textContent = name; two.textContent = 'Cargo o tema';
+    const [first, second] = k === 'simple' ? ['transparent', 'transparent'] : [bg, bg2];
+    one.style.cssText = `background:${first};color:${fg};font-family:"${font}";border-left:5px solid ${accent}`;
+    two.style.cssText = `background:${second};color:${fg2};font-family:"${font}";border-left:5px solid ${k === 'simple' ? bg2 : 'transparent'}`;
+  }
 }
 const num = (g, label, o, k, min, max, step) => field(g, label, o, k, 'number', { min, max, step });
 const fontInput = (g, label, o, k) => field(g, label, o, k, 'text', { list: 'fontlist', placeholder: 'La de la plantilla' });
@@ -301,7 +298,7 @@ function panelThirds(body, head) {
     toggle(row, live.onAir === t.id ? '' : 'Mostrar', live.onAir === t.id, () => liveAct('toggle', t.id));
   });
   const acts = el('div', 'group', list);
-  button(acts, 'Nuevo', () => { const t = newThird(ts.length + 1); ts.push(t); sel = t.id; changed(true); }, 'main');
+  button(acts, 'Nuevo', () => { const t = newThird(ts.length + 1); if (profile().look) styleThird(t, profile().look); ts.push(t); sel = t.id; changed(true); }, 'main');
   button(acts, 'Duplicar', () => { const t = structuredClone(third()); t.id = uid(); t.name += ' (copia)'; ts.push(t); sel = t.id; changed(true); });
   button(acts, 'Borrar', () => { const t = third(); commitHistory(); ts.splice(ts.indexOf(t), 1); if (!ts.length) ts.push(newThird(1)); sel = null; changed(true); toast(`Borraste "${t.name}"`, true); }, 'ghost');
 
@@ -434,7 +431,8 @@ function panelExtra(body) {
     fontPicker(group(body, 'Tipografías de Google'), f => o.font = f);
   }
   if (s === 'forma') {
-    if (k === 'clock') field(g, 'Plantilla', o, 'style', { bloque: 'Bloque', minimal: 'Minimalista', fila: 'En una fila', dividido: 'Dividido' });
+    if (k === 'clock') field(g, 'Plantilla', o, 'style', { bloque: 'Bloque', minimal: 'Sin fondo', fila: 'En una fila', dividido: 'Dividido', simple: 'Hora - temperatura' }, {}, true);
+    if (k === 'clock' && o.style === 'simple') field(g, 'Con fondo', o, 'solid', 'check');
     if (k === 'social') field(g, 'Plantilla', o, 'style', { tarjeta: 'Tarjeta', minimal: 'Minimalista', vertical: 'QR arriba', solo: 'Solo el QR' });
     shapeField(g, o);
   }
@@ -446,6 +444,7 @@ function panelExtra(body) {
 }
 function clockContent(g, o) {
   field(g, 'Mostrar', o, 'show', { ambos: 'Hora y temperatura', hora: 'Solo la hora', clima: 'Solo la temperatura' });
+  if (o.cities.length < 2) field(g, 'Mostrar el nombre de la ciudad', o, 'showCity', 'check');
   o.cities.forEach((c, i) => { const row = el('div', 'item', g); el('span', 'spacer', row).textContent = c.name; button(row, 'Quitar', () => { o.cities.splice(i, 1); changed(true); }, 'ghost'); });
   const add = el('div', 'item', g), q = el('input', 'spacer', add); q.type = 'text'; q.placeholder = 'Agregar ciudad…'; q.setAttribute('aria-label', 'Ciudad a agregar');
   const found = el('div', 'col', g);
@@ -530,6 +529,10 @@ function drawRoom(cfg) {
   });
 }
 function panelSettings(body) {
+  const sa = group(body, 'Áreas seguras'), area_ = { on: profile().safe !== false };
+  const chk = field(sa, 'Mantener todo dentro', area_, 'on', 'check');
+  chk.oninput = () => { profile().safe = chk.checked; changed(); };
+  note(sa, 'Deja un margen para que la tele o los botones de las redes no tapen nada. La línea punteada lo marca.');
   const g = group(body, 'Forma de todos los elementos');
   const v = { p: profile().preset || 'plantilla' };
   const i = field(g, 'Estilo general', v, 'p', PRESETS);
@@ -554,7 +557,7 @@ addEventListener('keydown', e => {
     if (k === 'y') { e.preventDefault(); redo(); }
     return;
   }
-  if (e.key === 'Escape' && picked) { picked = null; drawSelection(); return; }
+  if (e.key === 'Escape' && picked && mode === 'config') { picked = null; drawSelection(); return; }
   if (e.key === 'Escape' || e.key === '0') liveAct('hide');
   const t = profile().thirds[+e.key - 1];
   if (t) liveAct('toggle', t.id);

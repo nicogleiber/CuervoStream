@@ -128,7 +128,8 @@ function makeCall(stage, f, opts) {
       }
       if (c.names) {
         const n = el('div', 'gname', extras); n.textContent = p.name;
-        Object.assign(n.style, { left: r.x + 18 + 'px', top: r.y + r.h - 16 + 'px', background: cfg.nameBg, color: cfg.nameFg });
+        const a = area(f);
+        Object.assign(n.style, { left: Math.max(r.x + 18, a.x) + 'px', top: Math.min(r.y + r.h - 16, (f === 'v' ? 1920 : 1080) - a.bottom) + 'px', background: cfg.nameBg, color: cfg.nameFg });
         if (cfg.nameFont) n.style.fontFamily = `"${cfg.nameFont}", Arial, sans-serif`;
         applyShape(n, cfg.shape);
       }
