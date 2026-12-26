@@ -1,4 +1,8 @@
 // El video al aire, en su propia fuente de OBS: así su sonido puede ir también a la videollamada.
+// Se dibuja en 1920x1080 y se ajusta a la ventana, igual que los gráficos: si no, con zoom sale corrido y chico.
+const stage = document.getElementById('stage');
+const scale = () => stage.style.transform = `scale(${innerWidth / 1920})`;
+addEventListener('resize', scale); scale();
 const box = document.getElementById('box'), crop = document.createElement('div');
 crop.id = 'crop'; box.append(crop);
 let video = null, seq = 0, frame = null;
