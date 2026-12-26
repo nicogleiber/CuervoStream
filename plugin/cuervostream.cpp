@@ -31,39 +31,13 @@ MODULE_EXPORT const char *obs_module_description(void)
 	return "Gráficos e invitados de CuervoStream";
 }
 
-// Pone la capa de gráficos arriba de todo en la escena actual, del tamaño del lienzo.
+#include "fixed.hpp"
+
+static QPointer<FixedPanel> fixedPanel;
+
 static void AddGraphics(void * = nullptr)
 {
-	obs_source_t *current = obs_frontend_get_current_scene();
-	if (!current)
-		return;
-	obs_scene_t *scene = obs_scene_from_source(current);
-
-	obs_source_t *source = obs_get_source_by_name(SOURCE_NAME);
-	if (!source) {
-		obs_data_t *settings = obs_data_create();
-		obs_data_set_string(settings, "url", OVERLAY_URL);
-		obs_data_set_int(settings, "width", 1920);
-		obs_data_set_int(settings, "height", 1080);
-		obs_data_set_bool(settings, "reroute_audio", true);
-		source = obs_source_create("browser_source", SOURCE_NAME, settings, nullptr);
-		obs_data_release(settings);
-	}
-
-	if (source && scene && !obs_scene_find_source(scene, SOURCE_NAME)) {
-		obs_sceneitem_t *item = obs_scene_add(scene, source);
-		obs_video_info video;
-		if (item && obs_get_video_info(&video)) {
-			vec2 size;
-			vec2_set(&size, float(video.base_width), float(video.base_height));
-			obs_sceneitem_set_bounds_type(item, OBS_BOUNDS_SCALE_INNER);
-			obs_sceneitem_set_bounds(item, &size);
-			obs_sceneitem_set_order(item, OBS_ORDER_MOVE_TOP);
-		}
-	}
-
-	obs_source_release(source);
-	obs_source_release(current);
+	GraphicsToTop();
 }
 
 /* ---------- cámara del conductor ----------
@@ -420,8 +394,9 @@ static void MoveCamera()
 	const std::string scene = obs_source_get_name(current);
 	obs_data_t *want = obs_data_create_from_json_file(DataFile("camara.json").c_str());
 	const std::string source = want ? obs_data_get_string(want, "source") : "";
-	const bool active = want && obs_data_get_bool(want, "active") && !source.empty();
-	const std::string key = scene + "\n" + (want ? obs_data_get_json(want) : "");
+	const bool shown = LayerShown(scene.c_str(), TOP);
+	const bool active = want && obs_data_get_bool(want, "active") && !source.empty() && shown;
+	const std::string key = scene + (shown ? "\n" : " oculta\n") + (want ? obs_data_get_json(want) : "");
 
 	if (key != last) {
 		obs_data_t *saved = obs_data_create_from_json_file(DataFile("camara_original.json").c_str());
@@ -468,6 +443,11 @@ static void WatchCamera()
 	QTimer *timer = new QTimer(static_cast<QMainWindow *>(obs_frontend_get_main_window()));
 	watcher = timer;
 	QObject::connect(timer, &QTimer::timeout, [ticks = 0]() mutable {
+		if (ticks % 3 == 0) {
+			SyncFixed();
+			if (fixedPanel)
+				fixedPanel->Refresh();
+		}
 		WatchCall();
 		if (ticks++ % 10 == 0)
 			ListDevices();
@@ -503,6 +483,24 @@ static void AddPanel(bool firstRun)
 	}
 }
 
+static void AddFixedPanel()
+{
+	BPtr<char> marker = obs_module_config_path("panel_fijas");
+	const bool firstRun = !os_file_exists(marker);
+	fixedPanel = new FixedPanel;
+	fixedPanel->setMinimumSize(300, 420);
+	if (!obs_frontend_add_dock_by_id("cuervostream_fijas", "Fuentes fijas", fixedPanel.data()))
+		return;
+	auto *window = static_cast<QMainWindow *>(obs_frontend_get_main_window());
+	auto *dock = qobject_cast<QDockWidget *>(fixedPanel->parentWidget());
+	if (dock && firstRun) {
+		window->addDockWidget(Qt::LeftDockWidgetArea, dock);
+		dock->setFloating(false);
+		dock->setVisible(true);
+		os_quick_write_utf8_file(marker, "1", 1, false);
+	}
+}
+
 static void OnEvent(enum obs_frontend_event event, void *)
 {
 	if (event == OBS_FRONTEND_EVENT_FINISHED_LOADING) {
@@ -511,14 +509,21 @@ static void OnEvent(enum obs_frontend_event event, void *)
 		os_mkdirs(dir);
 		bool firstRun = !os_file_exists(marker);
 		AddPanel(firstRun);
+		AddFixedPanel();
+		fixedReady = true;
 		WatchCamera();
 		if (firstRun) {
-			AddGraphics();
 			os_quick_write_utf8_file(marker, "1", 1, false);
 		}
+	} else if (event == OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED) {
+		fixedReady = true;
+	} else if (event == OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGING) {
+		fixedReady = false;
 	} else if (event == OBS_FRONTEND_EVENT_SCENE_COLLECTION_CLEANUP) {
+		fixedReady = false;
 		StopCall(); // suelta las fuentes antes de que OBS las cierre
 	} else if (event == OBS_FRONTEND_EVENT_EXIT) {
+		fixedReady = false;
 		if (watcher)
 			watcher->stop();
 		StopCall();
@@ -540,7 +545,7 @@ bool obs_module_load(void)
 		blog(LOG_WARNING, "[cuervostream] los gráficos no respondieron");
 
 	obs_frontend_add_event_callback(OnEvent, nullptr);
-	obs_frontend_add_tools_menu_item("Agregar gráficos a esta escena", AddGraphics, nullptr);
+	obs_frontend_add_tools_menu_item("Poner los gráficos en las fuentes fijas", AddGraphics, nullptr);
 	return true;
 }
 

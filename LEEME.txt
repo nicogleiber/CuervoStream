@@ -15,6 +15,9 @@ CUERVOSTREAM - etapa 1 (basado en OBS Studio 33, software libre GPL v2)
 6. Invitados: en Configuración > Invitados > Sala elegí cámara y micrófono y tocá
    "Entrar a la videollamada". Usá auriculares y silenciá "Audio del escritorio" en OBS.
 
+Fuentes fijas: el panel "Fuentes fijas" maneja lo que se ve o suena en todas las escenas
+(encima o de fondo) y en cuáles se oculta. Los gráficos de CuervoStream van ahí solos.
+
 La videollamada usa el complemento obs-vdoninja de Steve Seguin (AGPL-3.0), sin modificar:
 https://github.com/steveseguin/ninja-obs-plugin
 
