@@ -66,7 +66,7 @@ jobs:
             Remove-Item $top.FullName
           }
           if (-not (Test-Path salida/CuervoStream/obs-plugins)) { Write-Warning 'revisar la estructura del paquete' }
-          Copy-Item ../../cuervo/CuervoStream.cmd, ../../cuervo/LEEME.txt, ../../cuervo/LICENSE salida/CuervoStream/
+          Copy-Item ../../cuervo/CuervoStream.cmd, ../../cuervo/LEEME.txt, ../../cuervo/LICENSE, "../../cuervo/Permitir celular.cmd" salida/CuervoStream/
 
       - uses: actions/upload-artifact@v7
         with:

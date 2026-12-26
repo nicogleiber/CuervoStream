@@ -161,6 +161,7 @@ async function help() {
   dialog('Conectar con OBS y el celular', d => {
     el('p', '', d).textContent = 'Los gráficos ya están en tu escena. Para sumarlos a otra: Herramientas > Agregar gráficos a esta escena.\nA mano, como fuente "Navegador":\nHorizontal: http://localhost:8765/overlay (1920 × 1080)\nVertical: http://localhost:8765/overlay?f=v (1080 × 1920)';
     el('p', '', d).textContent = `Celular (mismo wifi): ${i.urls.join('  ') || 'no encontré una red'}\nPIN: ${i.pin}`;
+    el('p', '', d).textContent = 'Si el celular no carga, abrí "Permitir celular.cmd" (está en la carpeta de CuervoStream) y aceptá el permiso.';
     el('p', '', d).textContent = 'Atajos con Ctrl+Alt: 1 a 9 zócalos, 0 ocultar, L logos, V cartel, C reloj, T cinta, R redes, G/D/P disposiciones, X sin invitados.';
     button(d, 'Cerrar', () => d.close(), 'main');
   });
@@ -215,7 +216,7 @@ function drawPreview() {
   const seen = all ? { ...live, logos: true, clock: true, ticker: true, badge: true, social: true } : live;
   if (live.call && (tab === 'invitados' || !all)) {
     const c = all ? { ...live.call, layout: live.call.layout === 'off' ? 'iguales' : live.call.layout, on: { s1: true, s2: true, s3: true } } : live.call;
-    makeCall(stage, fmt, { live: false, obsReady: () => true }).update(p, all ? c : { ...c, present: live.call.present });
+    makeCall(stage, fmt, { live: false }).update(p, all ? c : { ...c, present: live.call.present });
   }
   clearLogos = seen.logos ? renderLogos(stage, p.logos, fmt) : () => {};
   renderExtras(stage, p, seen, fmt);
@@ -460,6 +461,12 @@ function clockContent(g, o) {
   field(g, 'Cambiar de ciudad cada (seg.)', o, 'every', 'number', { min: 4 });
   note(g, 'Búsqueda: © OpenStreetMap. Clima: MET Norway.');
 }
+let cameras = [];
+async function loadCameras() {
+  const i = await fetch('/api/info').then(r => r.json()).catch(() => null);
+  if (i && JSON.stringify(i.cameras) !== JSON.stringify(cameras)) { cameras = i.cameras; if (tab === 'invitados' && current() === 'camara') drawInspector(); }
+}
+
 function panelGuests(body) {
   const cfg = profile().call, s = current();
   if (s === 'sala' || !cfg.enabled) {
@@ -488,10 +495,13 @@ function panelGuests(body) {
   }
   if (s === 'camara') {
     const c = group(body, 'Tu cámara');
-    note(c, 'Para que tu cámara se acomode sola en su cuadro, completá estos dos datos. Si los dejás vacíos, queda donde la pusiste.');
-    field(c, 'Fuente de cámara en OBS', cfg.obs, 'source', 'text');
-    field(c, 'Clave del WebSocket', cfg.obs, 'password', 'password');
-    note(c, 'En OBS: Herramientas > Ajustes del servidor WebSocket (puerto 4455). El nombre de la fuente tiene que ser exacto.');
+    const list = { '': cameras.length ? `Automática (${cameras[0]})` : 'Automática' };
+    for (const n of cameras) list[n] = n;
+    if (cfg.obs.source && !cameras.includes(cfg.obs.source)) list[cfg.obs.source] = cfg.obs.source + ' (no está)';
+    field(c, 'Cámara de OBS', cfg.obs, 'source', list);
+    note(c, cameras.length ? 'Se acomoda sola, centrada, en tu cuadro. Tiene que estar en la escena que estás transmitiendo.'
+      : 'Todavía no hay cámaras: agregá en OBS una fuente "Dispositivo de captura de video".');
+    loadCameras();
     const a = group(body, 'Audio y vertical');
     field(a, 'El audio sale por', cfg, 'audio', { h: 'La salida horizontal', v: 'La salida vertical' });
     field(a, 'Invitados también en vertical', cfg, 'vertical', 'check');

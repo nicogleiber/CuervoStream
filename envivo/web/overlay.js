@@ -6,12 +6,11 @@ addEventListener('resize', fit); fit();
 let box = null, boxKey = '', shown = null, logoKey = '', clearLogos = () => {}, rev = -1;
 // Invitados: la salida horizontal además acomoda tu cámara y avisa quién está conectado.
 let last = null;
-const obs = f === 'h' ? makeObs(() => last && drawCall(last)) : null;
-const call = makeCall(stage, f, { live: true, obsReady: () => !!obs && obs.ready() });
+const call = makeCall(stage, f, { live: true });
 const connected = new Set();
 function drawCall({ p, live }) {
   const { host } = call.update(p, live.call);
-  obs?.set(p.call || newCallCfg(), host);
+  if (f === 'h') sendCamera(p.call || newCallCfg(), host);
 }
 const report = (on, off = []) => post('/api/presence', { on, off }).catch(() => {});
 addEventListener('message', e => {

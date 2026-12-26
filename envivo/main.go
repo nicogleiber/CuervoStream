@@ -199,12 +199,16 @@ func guard(next http.Handler) http.Handler {
 				return
 			}
 		}
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src https://vdo.ninja; connect-src 'self' ws://127.0.0.1:4455 ws://localhost:4455")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src https://vdo.ninja; connect-src 'self'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "no-cache")
 		p := r.URL.Path
 		open := p == "/remote" || p == "/remote.js" || p == "/live.js" || p == "/style.css" || p == "/api/login"
 		if !isLocal(r) {
+			if p == "/" || p == "/panel" { // quien entra desde el celular va directo al control
+				http.Redirect(w, r, "/remote", 302)
+				return
+			}
 			remoteOK := open || p == "/events" || p == "/api/live"
 			if !remoteOK || (!open && !authorized(r)) {
 				http.Error(w, "no autorizado", 403)
@@ -364,14 +368,36 @@ func upload(w http.ResponseWriter, r *http.Request) {
 }
 
 func lanURLs() []string {
-	out := []string{}
-	addrs, _ := net.InterfaceAddrs()
-	for _, a := range addrs {
-		if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil && n.IP.IsPrivate() {
-			out = append(out, "http://"+n.IP.String()+":"+port+"/remote")
+	home, other := []string{}, []string{}
+	ifaces, _ := net.Interfaces()
+	for _, i := range ifaces {
+		if i.Flags&net.FlagUp == 0 || virtualAdapter(i.Name) {
+			continue
+		}
+		addrs, _ := i.Addrs()
+		for _, a := range addrs {
+			if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil && n.IP.IsPrivate() {
+				url := "http://" + n.IP.String() + ":" + port + "/remote"
+				if n.IP.To4()[0] == 192 {
+					home = append(home, url)
+				} else {
+					other = append(other, url)
+				}
+			}
 		}
 	}
-	return out
+	return append(home, other...) // primero las direcciones típicas de un wifi de casa
+}
+
+// Las máquinas virtuales y emuladores crean redes que el celular no puede alcanzar.
+func virtualAdapter(name string) bool {
+	name = strings.ToLower(name)
+	for _, s := range []string{"virtual", "vethernet", "vmware", "vbox", "mumu", "wsl", "hyper-v", "docker", "loopback"} {
+		if strings.Contains(name, s) {
+			return true
+		}
+	}
+	return false
 }
 
 func loadPin() string {
@@ -400,6 +426,7 @@ func main() {
 		}
 	}
 	pin = loadPin()
+	os.Remove(filepath.Join(dataDir, "camara.json")) // al abrir nadie está en pantalla partida
 	if b, err := os.ReadFile(filepath.Join(dataDir, "datos.json")); err == nil {
 		if err := json.Unmarshal(b, &state); err != nil {
 			fmt.Println("datos.json está dañado, no lo toco:", err)
@@ -428,9 +455,10 @@ func main() {
 	mux.HandleFunc("/api/live", liveAPI)
 	mux.HandleFunc("/api/login", login)
 	mux.HandleFunc("/api/presence", presence)
+	mux.HandleFunc("/api/camera", camera)
 	mux.HandleFunc("/api/upload", upload)
 	mux.HandleFunc("/api/info", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{"pin": pin, "urls": lanURLs()})
+		json.NewEncoder(w).Encode(map[string]any{"pin": pin, "urls": lanURLs(), "cameras": cameraList()})
 	})
 	fontRoutes(mux)
 	extraRoutes(mux)

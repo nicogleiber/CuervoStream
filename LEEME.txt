@@ -8,7 +8,9 @@ CUERVOSTREAM - etapa 1 (basado en OBS Studio 33, software libre GPL v2)
    Poné la cámara DEBAJO de "CuervoStream gráficos" en la lista de fuentes.
    A la vista: botones para mostrar u ocultar y los textos. Colores, tamaños, estilos y
    demás están en "Configuración". El celular solo muestra, oculta y cambia textos.
-4. Firewall: permití solo redes privadas (hace falta para manejarlo desde el celular).
+4. Celular (mismo wifi): el enlace y el PIN están en Configuración > Conectar. Si no carga,
+   abrí "Permitir celular.cmd" una vez y aceptá el permiso de Windows.
+   Tu cámara en la pantalla de invitados: Configuración > Invitados > Cámara.
 5. Cámara virtual (opcional, para videollamadas en otros programas): como administrador, una sola vez,
    data\obs-plugins\win-dshow\virtualcam-install.bat
    Si después borrás la carpeta, corré antes virtualcam-uninstall.bat.

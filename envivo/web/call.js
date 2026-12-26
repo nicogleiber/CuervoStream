@@ -6,7 +6,7 @@ const newCallCfg = () => ({
   enabled: false, room: 'ev' + rnd(10), password: rnd(10),
   host: { sid: 'host' + rnd(8), name: 'Conductor' },
   guests: SLOTS.map((_, i) => ({ sid: 'inv' + (i + 1) + rnd(8), name: 'Invitado ' + (i + 1) })),
-  obs: { password: '', source: '' }, audio: 'h', vertical: true,
+  obs: { source: '' }, audio: 'h', vertical: true,
   bg: '#141a2b', border: '#e5383b', borderW: 5, gap: 24, shape: null, nameBg: '#e5383b', nameFg: '#ffffff'
 });
 const withCall = p => { p.call ||= newCallCfg(); const d = newCallCfg(); for (const k in d) if (p.call[k] === undefined) p.call[k] = d[k]; return p; };
@@ -88,7 +88,7 @@ function makeCall(stage, f, opts) {
     const raw = cfg.shape || generalShape;
     const shape = raw && { kind: raw.kind, r: raw.r.map(n => Math.min(+n || 0, 80)) };
     // Tu cámara es la que ya está en OBS: se ve por un agujero del fondo. Nunca se carga desde VDO.Ninja.
-    const hole = pos.host || null;
+    const hole = pos.host || null; // en vertical la cámara la acomodás vos
     const W = f === 'v' ? 1080 : 1920, H = f === 'v' ? 1920 : 1080, whole = `M0 0H${W}V${H}H0Z`;
     const covers = kind !== 'off' && (c.frame || c.layout !== 'pip');
     bg.style.display = covers ? '' : 'none';
@@ -147,74 +147,12 @@ function makeCall(stage, f, opts) {
   return { update, root };
 }
 
-/* ---------- Tu cámara dentro de OBS (obs-websocket, incluido en OBS) ---------- */
-function makeObs(onReady) {
-  let ws = null, ready = false, failed = false, pwd = null, source = '', want = null, n = 0, retry = 0, queue = Promise.resolve();
-  const waiting = {};
-  const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
-  const sha = async s => b64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
-  const req = (type, data) => new Promise((ok, fail) => {
-    const id = String(++n); waiting[id] = { ok, fail };
-    ws.send(JSON.stringify({ op: 6, d: { requestType: type, requestId: id, requestData: data } }));
-    setTimeout(() => { if (waiting[id]) { delete waiting[id]; fail(new Error('OBS no respondió')); } }, 4000);
-  });
-  function connect() {
-    clearTimeout(retry);
-    ws = new WebSocket('ws://127.0.0.1:4455');
-    const sock = ws;
-    ws.onmessage = async e => {
-      const { op, d } = JSON.parse(e.data);
-      if (op === 0) {
-        const auth = d.authentication ? await sha(await sha(pwd + d.authentication.salt) + d.authentication.challenge) : undefined;
-        sock.send(JSON.stringify({ op: 1, d: { rpcVersion: 1, authentication: auth, eventSubscriptions: 4 } /* avisos de cambio de escena */ }));
-      } else if (op === 2) { ready = true; onReady(); apply(); }
-      else if (op === 5 && d.eventType === 'CurrentProgramSceneChanged') apply();
-      else if (op === 7) { const w = waiting[d.requestId]; delete waiting[d.requestId]; if (w) d.requestStatus.result ? w.ok(d.responseData) : w.fail(new Error(d.requestStatus.comment)); }
-    };
-    ws.onclose = () => { if (sock !== ws) return; const was = ready; ready = false; if (was) onReady(); if (source) retry = setTimeout(connect, 5000); };
-  }
-  const saved = () => { try { return JSON.parse(localStorage.getItem('envivo-cam')); } catch { return null; } };
-  const store = v => { try { v ? localStorage.setItem('envivo-cam', JSON.stringify(v)) : localStorage.removeItem('envivo-cam'); } catch { /* sin almacenamiento */ } };
-  const KEYS = ['positionX', 'positionY', 'scaleX', 'scaleY', 'alignment', 'boundsType', 'boundsAlignment', 'boundsWidth', 'boundsHeight', 'cropLeft', 'cropTop', 'cropRight', 'cropBottom'];
-  // Acomoda la cámara en el hueco; sin hueco, la deja como estaba.
-  function apply() {
-    queue = queue.then(async () => {
-      if (!ready) return;
-      const dest = want;
-      let prev = saved();
-      if (!dest) {
-        if (prev) { await req('SetSceneItemTransform', { sceneName: prev.scene, sceneItemId: prev.item, sceneItemTransform: prev.t }); store(null); }
-        return;
-      }
-      const { currentProgramSceneName: scene } = await req('GetCurrentProgramScene');
-      const { sceneItemId: item } = await req('GetSceneItemId', { sceneName: scene, sourceName: source });
-      const { sceneItemTransform: t } = await req('GetSceneItemTransform', { sceneName: scene, sceneItemId: item });
-      if (prev && (prev.scene !== scene || prev.item !== item)) { await req('SetSceneItemTransform', { sceneName: prev.scene, sceneItemId: prev.item, sceneItemTransform: prev.t }).catch(() => {}); prev = null; }
-      if (!prev) {
-        const orig = Object.fromEntries(KEYS.map(k => [k, t[k]]));
-        if (orig.boundsType === 'OBS_BOUNDS_NONE') { delete orig.boundsWidth; delete orig.boundsHeight; }
-        store({ scene, item, t: orig });
-      }
-      const { baseWidth, baseHeight } = await req('GetVideoSettings');
-      const kx = baseWidth / 1920, ky = baseHeight / 1080, w = dest.w * kx, h = dest.h * ky;
-      const sw = t.sourceWidth, sh = t.sourceHeight, ratio = w / h;
-      const cutX = sw / sh > ratio ? Math.round((sw - sh * ratio) / 2) : 0, cutY = sw / sh < ratio ? Math.round((sh - sw / ratio) / 2) : 0;
-      await req('SetSceneItemTransform', { sceneName: scene, sceneItemId: item, sceneItemTransform: { positionX: dest.x * kx, positionY: dest.y * ky, alignment: 5, boundsType: 'OBS_BOUNDS_STRETCH', boundsAlignment: 0, boundsWidth: w, boundsHeight: h, cropLeft: cutX, cropRight: cutX, cropTop: cutY, cropBottom: cutY } });
-    }).catch(e => {
-      console.warn('OBS: ' + e.message);
-      // Si no se puede acomodar (nombre mal escrito, por ejemplo), la cámara queda como la pusiste.
-      if (want && !failed) { failed = true; onReady(); }
-    });
-  }
-  return {
-    ready: () => ready && !failed,
-    set(cfg, rect) {
-      const nextSource = cfg.enabled ? cfg.obs.source.trim() : '';
-      const changed = nextSource !== source || cfg.obs.password !== pwd;
-      if (changed) failed = false;
-      source = nextSource || source; pwd = cfg.obs.password; want = nextSource ? rect : null;
-      if (changed && nextSource) { ready = false; const old = ws; ws = null; old?.close(); connect(); }
-      else apply();
-    }
-  };
+/* ---------- Tu cámara dentro de OBS ---------- */
+// Le dice a CuervoStream en qué cuadro va la cámara; sin cuadro, vuelve a como estaba.
+let cameraSent = '';
+function sendCamera(cfg, rect) {
+  const body = JSON.stringify({ source: cfg.obs.source, rect: cfg.enabled && rect ? { x: rect.x, y: rect.y, w: rect.w, h: rect.h } : null });
+  if (body === cameraSent) return;
+  cameraSent = body;
+  fetch('/api/camera', { method: 'POST', body }).catch(() => { cameraSent = ''; });
 }
