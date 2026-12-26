@@ -4,7 +4,7 @@ const SLOTS = ['s1', 's2', 's3'];
 const rnd = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
 const newCallCfg = () => ({
   enabled: false, room: 'ev' + rnd(10), password: rnd(10),
-  host: { sid: 'host' + rnd(8), name: 'Conductor', from: 'obs' },
+  host: { sid: 'host' + rnd(8), name: 'Conductor' },
   guests: SLOTS.map((_, i) => ({ sid: 'inv' + (i + 1) + rnd(8), name: 'Invitado ' + (i + 1) })),
   obs: { password: '', source: '' }, audio: 'h', vertical: true,
   bg: '#141a2b', border: '#e5383b', borderW: 5, gap: 24, shape: null, nameBg: '#e5383b', nameFg: '#ffffff'
@@ -13,7 +13,8 @@ const withCall = p => { p.call ||= newCallCfg(); const d = newCallCfg(); for (co
 
 const vdoLink = (cfg, params) => VDO + '?' + new URLSearchParams({ room: cfg.room, password: cfg.password }) + '&' + params;
 const guestLink = (cfg, g) => vdoLink(cfg, `push=${g.sid}&webcam&label=${encodeURIComponent(g.name)}`);
-const hostLink = cfg => vdoLink(cfg, `push=${cfg.host.sid}&webcam&noaudio&label=${encodeURIComponent(cfg.host.name)}`);
+// Opcional, solo micrófono: la imagen del conductor es siempre la cámara de OBS, nunca VDO.Ninja.
+const micLink = cfg => vdoLink(cfg, `push=${cfg.host.sid}&webcam&videodevice=0&label=${encodeURIComponent(cfg.host.name)}`);
 const viewLink = (cfg, sid, extra = '') => vdoLink(cfg, `view=${sid}&solo&cleanoutput&transparent&cover&nocontrols${extra}`);
 
 // Quiénes se ven: vos y los invitados puestos al aire que estén conectados.
@@ -86,22 +87,21 @@ function makeCall(stage, f, opts) {
     // En los cuadros el redondeo se limita para que no queden óvalos.
     const raw = cfg.shape || generalShape;
     const shape = raw && { kind: raw.kind, r: raw.r.map(n => Math.min(+n || 0, 80)) };
-    // Tu cámara: con "obs" se ve la de abajo por un agujero (solo horizontal).
-    const hostFromObs = f === 'h' && cfg.host.from === 'obs' && opts.obsReady();
-    const hole = hostFromObs ? pos.host : null;
+    // Tu cámara es la que ya está en OBS: se ve por un agujero del fondo. Nunca se carga desde VDO.Ninja.
+    const hole = pos.host || null;
     const W = f === 'v' ? 1080 : 1920, H = f === 'v' ? 1920 : 1080, whole = `M0 0H${W}V${H}H0Z`;
     const covers = kind !== 'off' && (c.frame || c.layout !== 'pip');
     bg.style.display = covers ? '' : 'none';
     bg.style.background = c.frame ? cfg.bg : '#000';
     bg.style.clipPath = hole ? `path(evenodd, "${whole}${outline(hole, shape)}")` : 'none';
-    const all = [{ id: 'host', sid: cfg.host.sid }, ...SLOTS.map((id, i) => ({ id, sid: cfg.guests[i].sid }))];
+    const all = [{ id: 'host' }, ...SLOTS.map((id, i) => ({ id, sid: cfg.guests[i].sid }))];
     for (const p of all) {
       const isHost = p.id === 'host';
-      // Los invitados se cargan siempre (sala de espera); tu video solo si no sale de la cámara de OBS.
-      if (isHost && (hostFromObs || !pos.host)) { if (tiles.host) { tiles.host.remove(); delete tiles.host; } continue; }
+      // Los invitados se cargan siempre (sala de espera). Tu cuadro solo se dibuja en la vista previa.
+      if (isHost && (opts.live || !pos.host)) { if (tiles.host) { tiles.host.remove(); delete tiles.host; } continue; }
       const t = tile(p.id), r = pos[p.id];
       if (opts.live) {
-        const src = viewLink(cfg, p.sid, (isHost || cfg.audio !== f ? '&noaudio' : '&mutespeaker'));
+        const src = viewLink(cfg, p.sid, (cfg.audio !== f ? '&noaudio' : '&mutespeaker'));
         let fr = t.querySelector('iframe');
         if (!fr || fr.dataset.src !== src) {
           fr?.remove(); fr = el('iframe', '', t); fr.allow = 'autoplay'; fr.dataset.src = src; fr.dataset.slot = p.id; fr.src = src;
@@ -109,7 +109,7 @@ function makeCall(stage, f, opts) {
         }
         volume(fr, c);
       } else if (!t.firstChild) el('div', 'ph', t);
-      if (!opts.live) t.firstChild.textContent = isHost ? 'Vos' : cfg.guests[SLOTS.indexOf(p.id)].name;
+      if (!opts.live) t.firstChild.textContent = isHost ? 'Tu cámara' : cfg.guests[SLOTS.indexOf(p.id)].name;
       if (r) {
         Object.assign(t.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px', zIndex: r.z, opacity: 1, clipPath: 'none', borderRadius: '0' });
         if (shape) applyShape(t, shape);
@@ -202,14 +202,14 @@ function makeObs(onReady) {
       await req('SetSceneItemTransform', { sceneName: scene, sceneItemId: item, sceneItemTransform: { positionX: dest.x * kx, positionY: dest.y * ky, alignment: 5, boundsType: 'OBS_BOUNDS_STRETCH', boundsAlignment: 0, boundsWidth: w, boundsHeight: h, cropLeft: cutX, cropRight: cutX, cropTop: cutY, cropBottom: cutY } });
     }).catch(e => {
       console.warn('OBS: ' + e.message);
-      // Si no se puede acomodar la cámara (nombre mal escrito, por ejemplo), se usa el video de VDO.Ninja.
+      // Si no se puede acomodar (nombre mal escrito, por ejemplo), la cámara queda como la pusiste.
       if (want && !failed) { failed = true; onReady(); }
     });
   }
   return {
     ready: () => ready && !failed,
     set(cfg, rect) {
-      const nextSource = cfg.enabled && cfg.host.from === 'obs' ? cfg.obs.source.trim() : '';
+      const nextSource = cfg.enabled ? cfg.obs.source.trim() : '';
       const changed = nextSource !== source || cfg.obs.password !== pwd;
       if (changed) failed = false;
       source = nextSource || source; pwd = cfg.obs.password; want = nextSource ? rect : null;

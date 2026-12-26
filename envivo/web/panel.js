@@ -215,7 +215,7 @@ function drawPreview() {
   const seen = all ? { ...live, logos: true, clock: true, ticker: true, badge: true, social: true } : live;
   if (live.call && (tab === 'invitados' || !all)) {
     const c = all ? { ...live.call, layout: live.call.layout === 'off' ? 'iguales' : live.call.layout, on: { s1: true, s2: true, s3: true } } : live.call;
-    makeCall(stage, fmt, { live: false, obsReady: () => p.call.host.from === 'obs' }).update(p, all ? c : { ...c, present: live.call.present });
+    makeCall(stage, fmt, { live: false, obsReady: () => true }).update(p, all ? c : { ...c, present: live.call.present });
   }
   clearLogos = seen.logos ? renderLogos(stage, p.logos, fmt) : () => {};
   renderExtras(stage, p, seen, fmt);
@@ -470,7 +470,9 @@ function panelGuests(body) {
   if (s === 'sala') {
     const me = group(body, 'Vos');
     field(me, 'Tu nombre', cfg.host, 'name', 'text');
-    const hb = button(me, 'Copiar tu enlace', () => copy(hostLink(cfg), hb), '', 'link');
+    note(me, 'Tu imagen es tu cámara de OBS: no entrás a la sala con video.');
+    const hb = button(me, 'Enlace solo de micrófono', () => copy(micLink(cfg), hb), '', 'link');
+    note(me, 'Opcional: abrilo si querés que los invitados te escuchen y escucharlos. Usá auriculares.');
     cfg.guests.forEach((guest, i) => {
       const c = group(body, 'Invitado ' + (i + 1));
       field(c, 'Nombre', guest, 'name', 'text');
@@ -486,7 +488,7 @@ function panelGuests(body) {
   }
   if (s === 'camara') {
     const c = group(body, 'Tu cámara');
-    field(c, 'Tu cuadro sale de', cfg.host, 'from', { obs: 'Tu cámara en OBS', vdo: 'VDO.Ninja' });
+    note(c, 'Para que tu cámara se acomode sola en su cuadro, completá estos dos datos. Si los dejás vacíos, queda donde la pusiste.');
     field(c, 'Fuente de cámara en OBS', cfg.obs, 'source', 'text');
     field(c, 'Clave del WebSocket', cfg.obs, 'password', 'password');
     note(c, 'En OBS: Herramientas > Ajustes del servidor WebSocket (puerto 4455). El nombre de la fuente tiene que ser exacto.');

@@ -7,7 +7,8 @@ import (
 )
 
 func TestSetTextOnlyChangesThatLine(t *testing.T) {
-	t.Setenv("ENVIVO_DATOS", t.TempDir())
+	defer func(d string) { dataDir = d }(dataDir)
+	dataDir = t.TempDir()
 	var p []map[string]any
 	json.Unmarshal([]byte(`[{"id":"p","thirds":[{"id":"z","lines":[{"text":"a","bg":"#fff"},{"text":"b"}]}]}]`), &p)
 	mu.Lock()

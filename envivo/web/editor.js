@@ -34,12 +34,11 @@ function drawSelection() {
 function move(key, r) {
   const p = profile(), W = fmt === 'v' ? 1080 : 1920, H = fmt === 'v' ? 1920 : 1080, a = area(fmt);
   r.x = Math.round(clampNum(r.x, a.x, W - a.x - r.w)); r.y = Math.round(clampNum(r.y, a.top, H - a.bottom - r.h));
-  const tick = parseFloat(pstage.style.getPropertyValue('--tick')) || 0;
   if (key === 'third') {
     const t = third(), pos = t[fmt], center = r.x + r.w / 2;
     pos.align = Math.abs(center - W / 2) < SNAP * 1.5 ? 'center' : center < W / 2 ? 'left' : 'right';
     if (pos.align !== 'center') pos.margin = Math.max(0, Math.round(pos.align === 'left' ? r.x : W - r.x - r.w));
-    pos.bottom = Math.max(0, Math.round(H - r.y - r.h - tick));
+    pos.bottom = Math.max(0, Math.round(H - r.y - r.h));
   } else if (key === 'ticker') p.extras.ticker[fmt] = Math.max(0, Math.round(H - r.y - r.h));
   else {
     const o = key.startsWith('logo-') ? p.logos[key.slice(5)] : p.extras[key];

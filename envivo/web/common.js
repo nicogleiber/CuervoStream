@@ -35,7 +35,7 @@ function renderThird(stage, t, f) {
   box.dataset.el = 'third';
   const a = area(f), margin = Math.max(p.margin, a.x), bottom = Math.max(p.bottom, a.bottom);
   const width = Math.min(t.width, (W - 2 * margin) / p.scale);
-  box.style.cssText = `width:${width}px;bottom:calc(${bottom}px + var(--tick, 0px));--k:${t.intensity};--sh:0 8px 16px #0009;scale:${p.scale};`;
+  box.style.cssText = `width:${width}px;bottom:${bottom}px;--k:${t.intensity};--sh:0 8px 16px #0009;scale:${p.scale};`;
   if (align === 'center') { box.style.left = (W - width) / 2 + 'px'; box.style.transformOrigin = '50% 100%'; }
   else if (align === 'right') { box.style.right = margin + 'px'; box.style.transformOrigin = '100% 100%'; }
   else { box.style.left = margin + 'px'; box.style.transformOrigin = '0 100%'; }
@@ -138,7 +138,7 @@ function renderLogos(stage, logos, f) {
   const place = (pos, l) => {
     const n = el('div', 'logo', stage);
     n.dataset.el = l === logos.canal ? 'logo-canal' : 'logo-programa';
-    n.style.cssText = `width:${W}px;height:${W}px;${pos[0] === 'a' ? 'top:' + Math.max(logos.margin[f], a.top) + 'px' : `bottom:calc(${Math.max(logos.margin[f], a.bottom)}px + var(--tick, 0px))`};${pos[1] === 'i' ? 'left' : 'right'}:${M}px`;
+    n.style.cssText = `width:${W}px;height:${W}px;${pos[0] === 'a' ? 'top:' + Math.max(logos.margin[f], a.top) + 'px' : 'bottom:' + Math.max(logos.margin[f], a.bottom) + 'px'};${pos[1] === 'i' ? 'left' : 'right'}:${M}px`;
     const free = l.free?.[f];
     if (free) Object.assign(n.style, { left: clampNum(free.x, a.x, SW - a.x - W) + 'px', top: clampNum(free.y, a.top, SH - a.bottom - W) + 'px', right: 'auto', bottom: 'auto' });
     el('div', 'mot', n); return n;
@@ -212,7 +212,6 @@ function renderExtras(stage, profile, live, f) {
   const x = profile.extras, L = profile.logos;
   const tickerOn = live.ticker;
   const a = area(f), tickAt = Math.max(x.ticker[f], a.bottom);
-  stage.style.setProperty('--tick', tickerOn ? tickAt + 64 * (x.ticker.scale || 1) + 'px' : '0px');
   const have = stage._extras ||= {};
   const part = (key, on, cfg, build) => {
     const id = on ? JSON.stringify(cfg) : '';
@@ -239,7 +238,7 @@ function renderExtras(stage, profile, live, f) {
     if (!stack) { stack = el('div', 'stack', stage); stack.dataset.pos = pos; }
     const logo = live.logos && [L.canal, L.programa].some(l => l.on && l.src && !(L.shared ? L.canal : l).free?.[f] && (L.shared ? L.canal.pos : l.pos) === pos);
     const side = Math.max(M, a.x), gap = Math.max(M, pos[0] === 'a' ? a.top : a.bottom) + (logo ? L.size[f] + 16 : 0);
-    stack.style.cssText = `${pos[0] === 'a' ? 'top:' + gap + 'px' : `bottom:calc(${gap}px + var(--tick))`};${pos[1] === 'i' ? 'left' : 'right'}:${side}px;align-items:${pos[1] === 'i' ? 'flex-start' : 'flex-end'}`;
+    stack.style.cssText = `${pos[0] === 'a' ? 'top:' + gap + 'px' : 'bottom:' + gap + 'px'};${pos[1] === 'i' ? 'left' : 'right'}:${side}px;align-items:${pos[1] === 'i' ? 'flex-start' : 'flex-end'}`;
     node.style.zoom = scale;
     stack.append(node);
   };
