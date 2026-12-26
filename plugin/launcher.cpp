@@ -14,7 +14,7 @@ static std::wstring Wide(const std::string &s)
 	return w;
 }
 
-static bool PortOpen()
+bool GraphicsUp()
 {
 	SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
 	if (s == INVALID_SOCKET)
@@ -61,7 +61,7 @@ bool StartGraphics(const std::string &exe, const std::string &dataDir)
 	CloseHandle(pi.hProcess);
 
 	for (int i = 0; i < 60; i++) {
-		if (PortOpen())
+		if (GraphicsUp())
 			return true;
 		Sleep(50);
 	}

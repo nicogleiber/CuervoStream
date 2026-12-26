@@ -11,6 +11,9 @@
 #include <QPointer>
 #include <QTimer>
 
+#include <atomic>
+#include <thread>
+
 #include <cstring>
 #include <map>
 #include <string>
@@ -507,6 +510,28 @@ static void MoveCamera()
 
 static QPointer<QTimer> watcher;
 
+/* El programa de los gráficos puede tardar (el antivirus lo revisa antes de dejarlo abrir): se lanza
+ * aparte para no frenar la apertura, y al responder se vuelven a cargar el panel y las fuentes. */
+static std::thread launcher;
+static std::atomic<bool> closing{false}, graphicsReady{false};
+
+static void Reload()
+{
+	if (panel)
+		panel->reloadPage();
+	for (const char *name : {SOURCE_NAME, VIDEO_NAME}) {
+		obs_source_t *source = obs_get_source_by_name(name);
+		if (!source)
+			continue;
+		obs_properties_t *props = obs_source_properties(source);
+		obs_property_t *button = props ? obs_properties_get(props, "refreshnocache") : nullptr;
+		if (button)
+			obs_property_button_clicked(button, source);
+		obs_properties_destroy(props);
+		obs_source_release(source);
+	}
+}
+
 static void WatchCamera()
 {
 	QTimer *timer = new QTimer(static_cast<QMainWindow *>(obs_frontend_get_main_window()));
@@ -516,6 +541,11 @@ static void WatchCamera()
 			SyncFixed();
 			if (fixedPanel)
 				fixedPanel->Refresh();
+		}
+		static bool loaded = false;
+		if (!loaded && graphicsReady) {
+			loaded = true;
+			Reload();
 		}
 		WatchCall();
 		WatchClick();
@@ -544,8 +574,9 @@ static void AddPanel(bool firstRun)
 	if (!obs_frontend_add_dock_by_id("cuervostream_graficos", "Gráficos e invitados", panel.data()))
 		return;
 
+	// OBS repone la ventana antes de que existan estos paneles: se les pide que vuelvan a como estaban.
 	auto *dock = qobject_cast<QDockWidget *>(panel->parentWidget());
-	if (dock && firstRun) {
+	if (dock && !window->restoreDockWidget(dock) && firstRun) {
 		window->addDockWidget(Qt::RightDockWidgetArea, dock);
 		dock->setFloating(false);
 		dock->setVisible(true);
@@ -555,19 +586,16 @@ static void AddPanel(bool firstRun)
 
 static void AddFixedPanel()
 {
-	BPtr<char> marker = obs_module_config_path("panel_fijas");
-	const bool firstRun = !os_file_exists(marker);
 	fixedPanel = new FixedPanel;
 	fixedPanel->setMinimumSize(300, 420);
 	if (!obs_frontend_add_dock_by_id("cuervostream_fijas", "Fuentes fijas", fixedPanel.data()))
 		return;
 	auto *window = static_cast<QMainWindow *>(obs_frontend_get_main_window());
 	auto *dock = qobject_cast<QDockWidget *>(fixedPanel->parentWidget());
-	if (dock && firstRun) {
+	if (dock && !window->restoreDockWidget(dock)) { // primera vez
 		window->addDockWidget(Qt::LeftDockWidgetArea, dock);
 		dock->setFloating(false);
 		dock->setVisible(true);
-		os_quick_write_utf8_file(marker, "1", 1, false);
 	}
 }
 
@@ -611,8 +639,17 @@ bool obs_module_load(void)
 		return false;
 	}
 	os_mkdirs(data);
-	if (!StartGraphics(exe.Get(), data.Get()))
-		blog(LOG_WARNING, "[cuervostream] los gráficos no respondieron");
+	launcher = std::thread([path = std::string(exe.Get()), dir = std::string(data.Get())]() {
+		bool up = StartGraphics(path, dir);
+		for (int i = 0; !up && !closing && i < 600; i++) {
+			os_sleep_ms(500);
+			up = GraphicsUp();
+		}
+		if (up)
+			graphicsReady = true;
+		else
+			blog(LOG_WARNING, "[cuervostream] los gráficos no respondieron");
+	});
 
 	obs_frontend_add_event_callback(OnEvent, nullptr);
 	obs_frontend_add_tools_menu_item("Poner los gráficos en las fuentes fijas", AddGraphics, nullptr);
@@ -621,5 +658,8 @@ bool obs_module_load(void)
 
 void obs_module_unload(void)
 {
+	closing = true;
+	if (launcher.joinable())
+		launcher.join();
 	StopGraphics();
 }
