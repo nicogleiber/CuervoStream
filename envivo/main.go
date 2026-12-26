@@ -390,10 +390,8 @@ func loadPin() string {
 
 func main() {
 	exe, _ := os.Executable()
-	dataDir = filepath.Join(filepath.Dir(exe), "datos")
-	if d := os.Getenv("ENVIVO_DATOS"); d != "" {
-		dataDir = d
-	}
+	appData, _ := os.UserConfigDir()
+	dataDir = chooseDataDir(runtime.GOOS, filepath.Dir(exe), appData, os.Getenv("ENVIVO_DATOS"))
 	for _, d := range []string{"media", "fonts"} {
 		if err := os.MkdirAll(filepath.Join(dataDir, d), 0o700); err != nil {
 			fmt.Println("No puedo escribir en", dataDir, "-", err)
@@ -408,6 +406,8 @@ func main() {
 			time.Sleep(20 * time.Second)
 			return
 		}
+		// Copia de la configuración tal como estaba al abrir, por si hay que volver atrás.
+		os.WriteFile(filepath.Join(dataDir, "datos.anterior.json"), b, 0o600)
 	}
 
 	web, _ := fs.Sub(webFS, "web")
@@ -442,6 +442,7 @@ func main() {
 		if quiet { // ya estaba abierto: OBS lo volvió a lanzar
 			return
 		}
+		openBrowser("http://localhost:" + port + "/panel")
 		fmt.Println("No pude abrir el puerto", port, "- ¿ya está abierto EnVivo?", err)
 		time.Sleep(20 * time.Second)
 		return
@@ -452,9 +453,54 @@ func main() {
 	fmt.Println("EnVivo está funcionando. No cierres esta ventana mientras transmitís.")
 	fmt.Println("Panel:   ", panel)
 	fmt.Println("Celular: ", strings.Join(lanURLs(), "  "), " PIN:", pin)
-	if runtime.GOOS == "windows" && !quiet {
-		exec.Command("rundll32", "url.dll,FileProtocolHandler", panel).Start()
+	if !quiet {
+		openBrowser(panel)
 	}
 	srv := &http.Server{Handler: guard(mux), ReadHeaderTimeout: 10 * time.Second}
 	fmt.Println(srv.Serve(ln))
+}
+
+func openBrowser(url string) {
+	if runtime.GOOS == "windows" {
+		exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
+	}
+}
+
+// chooseDataDir hace que la configuración sea una sola, se abra como se abra el programa:
+// en Windows es siempre la carpeta de CuervoStream en AppData, que no se pierde al actualizar.
+func chooseDataDir(goos, exeDir, appData, env string) string {
+	if env != "" {
+		return env
+	}
+	local := filepath.Join(exeDir, "datos")
+	if goos != "windows" || appData == "" {
+		return local
+	}
+	dir := filepath.Join(appData, "cuervostream", "plugin_config", "cuervostream", "datos")
+	// Si solo había una configuración suelta al lado del .exe, se la trae (sin pisar nada).
+	if _, err := os.Stat(filepath.Join(dir, "datos.json")); errors.Is(err, fs.ErrNotExist) {
+		if _, err := os.Stat(filepath.Join(local, "datos.json")); err == nil {
+			copyDir(local, dir)
+		}
+	}
+	return dir
+}
+
+func copyDir(from, to string) {
+	filepath.WalkDir(from, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		rel, _ := filepath.Rel(from, path)
+		dest := filepath.Join(to, rel)
+		if d.IsDir() {
+			return os.MkdirAll(dest, 0o700)
+		}
+		if b, err := os.ReadFile(path); err == nil {
+			if _, err := os.Stat(dest); errors.Is(err, fs.ErrNotExist) {
+				os.WriteFile(dest, b, 0o600)
+			}
+		}
+		return nil
+	})
 }
