@@ -29,6 +29,12 @@ for folder in ('frontend', 'libobs'):
 if not moved:
     sys.exit('no encontré las rutas de configuración')
 
+# Un complemento puede pedir las salidas antes de que existan (con un aviso abierto durante el arranque): sin esto se cierra solo.
+api = 'frontend/OBSStudioAPI.cpp'
+for name in ('streaming', 'recording', 'replay_buffer', 'virtualcam'):
+    head = f'obs_output_t *OBSStudioAPI::obs_frontend_get_{name}_output()\n{{\n'
+    edit(api, head, head + '\tif (!main->outputHandler) {\n\t\treturn nullptr;\n\t}\n\n')
+
 # 2. Se puede tener abierto junto con OBS.
 win = 'frontend/utility/platform-windows.cpp'
 edit(win, '"OBSStudioCore"', '"CuervoStreamCore"')
