@@ -131,6 +131,12 @@ func act(action, id string, index int, value ...int) {
 		}
 	}
 	switch action {
+	case "video-layout":
+		if id == "lado" || id == "mitades" || id == "chico" || id == "grande" {
+			live.Video.Layout = id
+			broadcast()
+		}
+		return
 	case "video-off", "video-end":
 		if action == "video-end" && (v != live.Video.Seq || live.Video.Loop) {
 			return

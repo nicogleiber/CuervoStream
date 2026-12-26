@@ -56,6 +56,30 @@ function layoutTiles(kind, ids, featured, f, gap) {
   return out;
 }
 
+/* ---------- disposiciones con un video al aire (solo horizontal) ---------- */
+const videoBox = (layout, guests) => layout === 'mitades' ? { x: 960, y: 0, w: 960, h: 1080 }
+  : layout === 'chico' ? { x: 1400, y: 180, w: 405, h: 720 }
+  : { x: layout === 'grande' || guests ? 656 : 1312, y: 0, w: 608, h: 1080 };
+
+// Dónde va cada uno. "ids" empieza por vos; sin invitados es solo ['host'].
+function videoTiles(layout, ids) {
+  const r = (x, y, w, h) => ({ x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h), z: 1 }), alone = ids.length < 2;
+  if (layout === 'chico') return alone ? { host: r(0, 0, 1920, 1080) } : layoutTiles('iguales', ids, 'host', 'h', 0);
+  const out = {};
+  if (layout === 'grande') {
+    out.host = r(64, 720, 528, 296);
+    ids.slice(1).forEach((id, i) => out[id] = r(1328, 720 - i * 320, 528, 296));
+  } else if (layout === 'mitades') {
+    const h = 1080 / ids.length;
+    ids.forEach((id, i) => out[id] = r(0, i * h, 960, h));
+  } else {
+    out.host = r(0, 0, alone ? 1312 : 656, 1080);
+    const others = ids.slice(1), h = 1080 / (others.length || 1);
+    others.forEach((id, i) => out[id] = r(1264, i * h, 656, h));
+  }
+  return out;
+}
+
 // Contorno de un cuadro, para agujerear el fondo donde va tu cámara.
 function outline(r, s) {
   const [a, b, c, d] = (s ? s.r : [0, 0, 0, 0]).map(n => Math.min(+n || 0, r.w / 2, r.h / 2));
@@ -73,8 +97,8 @@ function makeCall(stage, f, opts) {
   const tile = id => tiles[id] ||= (() => { const t = el('div', 'tile', root); t.style.opacity = 0; return t; })();
   let latest = null;
   function update(profile, c, video = false) {
-    // Con un video al aire: vos a la izquierda; sin invitados el video va a la derecha, con invitados al medio.
-    const solo = video ? { x: 0, y: 0, w: 1312, h: 1080, z: 1 } : null;
+    // "video" es la disposición elegida cuando hay un video al aire.
+    const solo = video ? videoTiles(video, ['host']).host : null;
     latest = c;
     const cfg = profile.call;
     if (!cfg || !cfg.enabled || (f === 'v' && !cfg.vertical)) { root.style.display = 'none'; if (opts.live) Object.keys(tiles).forEach(k => { tiles[k].remove(); delete tiles[k]; }); return { host: solo }; }
@@ -84,21 +108,18 @@ function makeCall(stage, f, opts) {
     const people = participants(cfg, c, !opts.live);
     const kind = !people.length ? 'off' : video ? 'video' : c.layout;
     let pos = layoutTiles(kind, people.map(p => p.id), c.featured, f, c.frame ? cfg.gap : (c.layout === 'iguales' || c.layout === 'grande' ? 4 : 0));
-    if (video) {
-      pos = { host: kind === 'off' ? solo : { x: 0, y: 0, w: 656, h: 1080, z: 1 } };
-      const others = people.slice(1), h = 1080 / (others.length || 1);
-      others.forEach((p, i) => pos[p.id] = { x: 1264, y: Math.round(i * h), w: 656, h: Math.round(h), z: 1 });
-    }
+    if (video) pos = videoTiles(video, people.length ? people.map(p => p.id) : ['host']);
+    const clip = video ? videoBox(video, people.length > 1) : null;
     // En los cuadros el redondeo se limita para que no queden óvalos.
     const raw = cfg.shape || generalShape;
     const shape = !video && raw && { kind: raw.kind, r: raw.r.map(n => Math.min(+n || 0, 80)) };
     // Tu cámara es la que ya está en OBS: se ve por un agujero del fondo. Nunca se carga desde VDO.Ninja.
     const hole = pos.host || null; // en vertical la cámara la acomodás vos
     const W = f === 'v' ? 1080 : 1920, H = f === 'v' ? 1920 : 1080, whole = `M0 0H${W}V${H}H0Z`;
-    const covers = kind !== 'off' && (c.frame || c.layout !== 'pip');
+    const covers = kind !== 'off' && (!!video || c.frame || c.layout !== 'pip');
     bg.style.display = covers ? '' : 'none';
     bg.style.background = c.frame ? cfg.bg : '#000';
-    const holes = (hole ? outline(hole, shape) : '') + (video ? outline({ x: 656, y: 0, w: 608, h: 1080 }, null) : '');
+    const holes = (hole ? outline(hole, shape) : '') + (clip ? outline(clip, null) : '');
     bg.style.clipPath = holes ? `path(evenodd, "${whole}${holes}")` : 'none';
     const all = [{ id: 'host' }, ...SLOTS.map((id, i) => ({ id, sid: cfg.guests[i].sid }))];
     for (const p of all) {
@@ -120,8 +141,11 @@ function makeCall(stage, f, opts) {
         Object.assign(t.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px', zIndex: r.z, opacity: 1, clipPath: 'none', borderRadius: '0' });
         if (shape) applyShape(t, shape);
         // Si tu cámara va en un cuadro chico encima de este, se le abre el hueco.
-        if (hole && !isHost && hole.x < r.x + r.w && r.x < hole.x + hole.w && hole.y < r.y + r.h && r.y < hole.y + hole.h && pos.host.z > r.z)
-          t.style.clipPath = `path(evenodd, "M0 0H${r.w}V${r.h}H0Z${outline({ x: hole.x - r.x, y: hole.y - r.y, w: hole.w, h: hole.h }, shape)}")`;
+        // Lo mismo con el video, que va por debajo de los gráficos.
+        const over = q => q && q.x < r.x + r.w && r.x < q.x + q.w && q.y < r.y + r.h && r.y < q.y + q.h;
+        const cut = [!isHost && over(hole) && pos.host.z > r.z ? hole : null, over(clip) ? clip : null].filter(Boolean)
+          .map(q => outline({ x: q.x - r.x, y: q.y - r.y, w: q.w, h: q.h }, q === clip ? null : shape));
+        if (cut.length) t.style.clipPath = `path(evenodd, "M0 0H${r.w}V${r.h}H0Z${cut.join('')}")`;
       } else Object.assign(t.style, { opacity: 0, zIndex: 0 });
     }
     extras.textContent = '';

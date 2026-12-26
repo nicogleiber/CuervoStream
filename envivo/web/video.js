@@ -1,5 +1,6 @@
 // El video al aire, en su propia fuente de OBS: así su sonido puede ir también a la videollamada.
-const box = document.getElementById('box');
+const box = document.getElementById('box'), crop = document.createElement('div');
+crop.id = 'crop'; box.append(crop);
 let video = null, seq = 0, frame = null;
 const src = v => {
   if (v.kind === 'youtube') return `https://www.youtube.com/embed/${v.id}?autoplay=1&controls=0&playsinline=1&rel=0&enablejsapi=1&mute=${v.mute ? 1 : 0}${v.loop ? `&loop=1&playlist=${v.id}` : ''}`;
@@ -18,21 +19,41 @@ addEventListener('message', e => {
     if (d.type === 'onStateChange' && d.value === 0) ended();
   } else if (d.info?.playerState === 0 || (d.event === 'onStateChange' && d.info === 0)) ended();
 });
+// Instagram no deja quitar su marco: se agranda el insertado y se recorta todo menos el video (9:16).
+function fit(box, kind) {
+  const w = Math.min(box.w, box.h * 9 / 16), h = w * 16 / 9;
+  Object.assign(crop.style, kind === 'instagram'
+    ? { left: (box.w - w) / 2 + 'px', top: (box.h - h) / 2 + 'px', width: w + 'px', height: h + 'px' }
+    : { left: 0, top: 0, width: '100%', height: '100%' });
+  if (frame) Object.assign(frame.style, kind === 'instagram'
+    ? { width: w * 64 / 45 + 'px', height: h + 400 + 'px', left: -(w * 64 / 45 - w) / 2 + 'px', top: '-54px' }
+    : { width: '100%', height: '100%', left: 0, top: 0 });
+}
 new EventSource('/events').onmessage = e => {
   const { live } = JSON.parse(e.data), v = live.video || {};
   const guests = Object.keys(live.call?.on || {}).some(id => live.call.on[id] && live.call.present[id]);
-  box.style.left = (guests ? 656 : 1312) + 'px';
+  const at = videoBox(v.layout, guests);
+  Object.assign(box.style, { left: at.x + 'px', top: at.y + 'px', width: at.w + 'px', height: at.h + 'px' });
   video = v.on ? v : null;
   box.hidden = !video;
-  if (!video) { box.textContent = ''; frame = null; seq = 0; return; }
-  if (v.seq === seq) return;
+  if (!video) { crop.textContent = ''; frame = null; seq = 0; return; }
+  if (v.seq === seq) return fit(at, v.kind);
   seq = v.seq;
-  box.textContent = '';
+  crop.textContent = '';
   frame = document.createElement('iframe');
   frame.allow = 'autoplay; encrypted-media';
   frame.referrerPolicy = 'strict-origin-when-cross-origin';
   // YouTube recién avisa que terminó si se le dice que alguien escucha.
-  frame.onload = () => { if (v.kind === 'youtube') tell(JSON.stringify({ event: 'listening', id: 1 })); };
+  let started = false;
+  frame.onload = () => {
+    if (v.kind === 'youtube') tell(JSON.stringify({ event: 'listening', id: 1 }));
+    // Instagram arranca con un clic: se hace solo, una vez.
+    if (v.kind === 'instagram' && !started) {
+      started = true;
+      setTimeout(() => { if (seq === v.seq) fetch('/api/live', { method: 'POST', body: JSON.stringify({ action: 'video-play' }) }); }, 2500);
+    }
+  };
   frame.src = src(v);
-  box.append(frame);
+  crop.append(frame);
+  fit(at, v.kind);
 };

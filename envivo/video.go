@@ -14,6 +14,7 @@ import (
 type Video struct {
 	On        bool   `json:"on"`
 	Kind      string `json:"kind"`
+	Layout    string `json:"layout"` // lado, mitades, chico, grande
 	ID        string `json:"id"`
 	Loop      bool   `json:"loop"`
 	Mute      bool   `json:"mute"`
@@ -125,7 +126,7 @@ func videoOn(link string, loop, mute, hideThird bool) error {
 	mu.Lock()
 	defer mu.Unlock()
 	videoOff()
-	live.Video = Video{On: true, Kind: kind, ID: id, Loop: loop, Mute: mute, HideThird: hideThird, Seq: live.Video.Seq + 1}
+	live.Video = Video{On: true, Layout: live.Video.Layout, Kind: kind, ID: id, Loop: loop, Mute: mute, HideThird: hideThird, Seq: live.Video.Seq + 1}
 	if hideThird && live.OnAir != "" {
 		live.held, live.OnAir = live.OnAir, ""
 		live.Seq++
@@ -138,10 +139,14 @@ func videoOn(link string, loop, mute, hideThird bool) error {
 func videoClick() error {
 	mu.Lock()
 	on := live.Video.On
-	x := 1616
-	for id, air := range live.Call.On {
-		if air && live.Call.Present[id] {
-			x = 960 // con invitados el video va al medio
+	// el centro del cuadro del video (igual que videoBox en call.js)
+	x := map[string]int{"mitades": 1440, "chico": 1602, "grande": 960}[live.Video.Layout]
+	if x == 0 {
+		x = 1616
+		for id, air := range live.Call.On {
+			if air && live.Call.Present[id] {
+				x = 960 // con invitados el video va al medio
+			}
 		}
 	}
 	mu.Unlock()

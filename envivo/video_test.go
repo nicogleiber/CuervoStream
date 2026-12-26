@@ -33,3 +33,12 @@ func TestVideoHidesAndRestoresThird(t *testing.T) {
 		t.Fatal(live.OnAir)
 	}
 }
+
+func TestVideoLayoutIsKept(t *testing.T) {
+	defer func(l Live) { live = l }(live)
+	act("video-layout", "mitades", -1)
+	act("video-layout", "cualquiera", -1)
+	if err := videoOn("https://youtu.be/dQw4w9WgXcQ", false, false, false); err != nil || live.Video.Layout != "mitades" {
+		t.Fatal(err, live.Video.Layout)
+	}
+}

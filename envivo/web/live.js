@@ -37,6 +37,11 @@ function liveControls(root, p, live, { texts = true } = {}) {
   tick.oninput = () => sendTicker(tick.value);
 
   const v = section('Video'), on = live.video?.on;
+  const places = make('div', '', 'lv-grid', v);
+  for (const [k, name] of [['lado', 'Al costado'], ['mitades', 'Mitad y mitad'], ['chico', 'Video en cuadro'], ['grande', 'Video grande']]) {
+    const sel = (live.video?.layout || 'lado') === k;
+    button(places, 'v' + k, name, sel ? 'sel' : '', () => sendLive({ action: 'video-layout', id: k })).setAttribute('aria-pressed', sel);
+  }
   const link = make('input', '', '', v); link.type = 'text'; link.dataset.key = 'link'; link.value = clip.link;
   link.placeholder = 'Enlace de Short, TikTok o Reel'; link.setAttribute('aria-label', 'Enlace del video');
   link.oninput = () => { clip.link = link.value; };
@@ -53,8 +58,8 @@ function liveControls(root, p, live, { texts = true } = {}) {
   });
   if (on) {
     button(row, 'voff', 'Quitar video · AL AIRE', 'on', () => sendLive({ action: 'video-off' }));
-    button(row, 'vplay', 'Play', '', () => sendLive({ action: 'video-play' }));
-    if (live.video.kind === 'instagram') make('small', 'Instagram no arranca solo ni avisa cuando termina: tocá Play y quitalo vos.', '', v);
+    button(row, 'vplay', 'Play / Pausa', '', () => sendLive({ action: 'video-play' }));
+    if (live.video.kind === 'instagram') make('small', 'Instagram no avisa cuando termina ni deja quitar el sonido: sacalo vos. Si no arrancó, tocá Play.', '', v);
   }
 
   const z = section('Zócalos');
@@ -77,7 +82,12 @@ function liveControls(root, p, live, { texts = true } = {}) {
     const s = section('Invitados'), lay = make('div', '', 'lv-grid', s);
     for (const [k, name] of LIVE_LAYOUTS) button(lay, 'l' + k, name, c.layout === k ? 'sel' : '', () => sendLive({ action: 'layout', id: k }));
     for (const [k, name] of [['frame', 'Fondo y marcos'], ['names', 'Nombres']]) button(lay, k, name, c[k] ? 'sel' : '', () => sendLive({ action: k }));
-    button(lay, 'fh', 'Destacarme', c.featured === 'host' ? 'sel' : '', () => sendLive({ action: 'featured', id: 'host' }));
+    if (c.layout === 'grande' || c.layout === 'pip') {
+      make('h3', 'Quién se ve grande', '', s).style.marginTop = '12px';
+      const who = make('div', '', 'lv-grid', s);
+      const list = [['host', 'Yo'], ...cfg.guests.map((g, i) => ['s' + (i + 1), g.name]).filter(([id]) => c.on[id])];
+      for (const [id, name] of list) button(who, 'w' + id, name, c.featured === id ? 'sel' : '', () => sendLive({ action: 'featured', id })).setAttribute('aria-pressed', c.featured === id);
+    }
     cfg.guests.forEach((guest, i) => {
       const id = 's' + (i + 1), card = make('div', '', 'lv-card' + (c.on[id] ? ' air' : ''), s);
       card.style.marginTop = '8px';
