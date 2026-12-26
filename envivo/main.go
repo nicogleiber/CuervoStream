@@ -190,6 +190,9 @@ func guard(next http.Handler) http.Handler {
 			host = h
 		}
 		if host != "localhost" && net.ParseIP(host) == nil {
+			if !isLocal(r) {
+				visit(r, "rechazado: entró por nombre; usá la dirección con números", 0)
+			}
 			http.Error(w, "host no permitido", 403)
 			return
 		}
@@ -205,6 +208,17 @@ func guard(next http.Handler) http.Handler {
 		p := r.URL.Path
 		open := p == "/remote" || p == "/remote.js" || p == "/live.js" || p == "/style.css" || p == "/api/login"
 		if !isLocal(r) {
+			switch {
+			case p == "/remote":
+				visit(r, "abrió la página del control", 0)
+			case p == "/events" && authorized(r):
+				visit(r, "conectado", 1)
+				defer visit(r, "", -1)
+			case p == "/events":
+				visit(r, "esperando que ponga el PIN", 0)
+			default:
+				visit(r, "", 0)
+			}
 			if p == "/" || p == "/panel" { // quien entra desde el celular va directo al control
 				http.Redirect(w, r, "/remote", 302)
 				return
@@ -339,6 +353,9 @@ func login(w http.ResponseWriter, r *http.Request) {
 	json.NewDecoder(http.MaxBytesReader(w, r.Body, 256)).Decode(&in)
 	if r.Method != "POST" || in.Pin != pin {
 		fails++
+		if !isLocal(r) {
+			visit(r, "puso un PIN incorrecto", 0)
+		}
 		http.Error(w, "PIN incorrecto", 403)
 		return
 	}
@@ -426,7 +443,9 @@ func main() {
 		}
 	}
 	pin = loadPin()
-	os.Remove(filepath.Join(dataDir, "camara.json")) // al abrir nadie está en pantalla partida
+	for _, f := range []string{"camara.json", "vcam.json"} { // al abrir no hay videollamada
+		os.Remove(filepath.Join(dataDir, f))
+	}
 	if b, err := os.ReadFile(filepath.Join(dataDir, "datos.json")); err == nil {
 		if err := json.Unmarshal(b, &state); err != nil {
 			fmt.Println("datos.json está dañado, no lo toco:", err)
@@ -456,9 +475,10 @@ func main() {
 	mux.HandleFunc("/api/login", login)
 	mux.HandleFunc("/api/presence", presence)
 	mux.HandleFunc("/api/camera", camera)
+	mux.HandleFunc("/api/vcam", vcam)
 	mux.HandleFunc("/api/upload", upload)
 	mux.HandleFunc("/api/info", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{"pin": pin, "urls": lanURLs(), "cameras": cameraList()})
+		json.NewEncoder(w).Encode(map[string]any{"pin": pin, "urls": lanURLs(), "cameras": cameraList(), "mics": micList(), "vcam": readDevices().Vcam, "visitors": visitorList()})
 	})
 	fontRoutes(mux)
 	extraRoutes(mux)
@@ -531,4 +551,11 @@ func copyDir(from, to string) {
 		}
 		return nil
 	})
+}
+
+func micList() any {
+	if m := readDevices().Microfonos; m != nil {
+		return m
+	}
+	return []string{}
 }

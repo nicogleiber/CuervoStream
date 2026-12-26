@@ -157,12 +157,21 @@ function copy(text, b) {
   navigator.clipboard.writeText(text).then(() => { label.textContent = '¡Copiado!'; setTimeout(() => label.textContent = t, 1200); }, manual);
 }
 async function help() {
-  const i = await (await fetch('/api/info')).json();
-  dialog('Conectar con OBS y el celular', d => {
-    el('p', '', d).textContent = 'Los gráficos ya están en tu escena. Para sumarlos a otra: Herramientas > Agregar gráficos a esta escena.\nA mano, como fuente "Navegador":\nHorizontal: http://localhost:8765/overlay (1920 × 1080)\nVertical: http://localhost:8765/overlay?f=v (1080 × 1920)';
-    el('p', '', d).textContent = `Celular (mismo wifi): ${i.urls.join('  ') || 'no encontré una red'}\nPIN: ${i.pin}`;
-    el('p', '', d).textContent = 'Si el celular no carga, abrí "Permitir celular.cmd" (está en la carpeta de CuervoStream) y aceptá el permiso.';
-    el('p', '', d).textContent = 'Atajos con Ctrl+Alt: 1 a 9 zócalos, 0 ocultar, L logos, V cartel, C reloj, T cinta, R redes, G/D/P disposiciones, X sin invitados.';
+  const info = () => fetch('/api/info').then(r => r.json());
+  const i = await info();
+  dialog('Conectar el celular', d => {
+    el('p', '', d).textContent = `PIN: ${i.pin}\nCon el celular en el mismo wifi, escaneá el código o escribí la dirección completa, con "http://":\n${i.urls.join('\n') || 'No encontré una red'}`;
+    if (i.urls[0]) { const img = el('img', 'qr', d); img.src = qrSvg(i.urls[0]); img.alt = 'Código QR de ' + i.urls[0]; }
+    el('h3', '', d).textContent = 'Equipos que intentaron entrar';
+    const list = el('div', 'visitors', d); list.setAttribute('aria-live', 'polite');
+    const show = data => {
+      list.textContent = '';
+      for (const v of data.visitors) el('p', v.live ? 'ok' : '', list).textContent = `${v.device} (${v.ip}): ${v.live ? 'conectado ahora' : v.status + ', hace ' + v.ago + ' s'}`;
+      if (!data.visitors.length) el('p', '', list).textContent = 'Todavía no llegó nada. Si ya probaste en el celular, el pedido no llega a la PC: abrí "Configurar Windows.cmd", revisá el antivirus y que no sea la red de invitados del wifi.';
+    };
+    show(i);
+    const timer = setInterval(async () => { if (!d.open || !list.isConnected) return clearInterval(timer); show(await info()); }, 2000);
+    el('p', 'note', d).textContent = 'Los gráficos ya están en tu escena. Para sumarlos a otra: Herramientas > Agregar gráficos a esta escena.\nAtajos con Ctrl+Alt: 1 a 9 zócalos, 0 ocultar, L logos, V cartel, C reloj, T cinta, R redes, G/D/P disposiciones, X sin invitados.';
     button(d, 'Cerrar', () => d.close(), 'main');
   });
 }
@@ -247,6 +256,7 @@ function toggle(parent, text, on, fn) {
 function drawDeck() {
   if (!S) return;
   liveControls($('deck'), profile(), live, { texts: mode === 'live' });
+  drawHost(profile().call);
 }
 
 /* ---------- panel de propiedades: un panel por elemento, una pestaña por propiedad ---------- */
@@ -461,12 +471,6 @@ function clockContent(g, o) {
   field(g, 'Cambiar de ciudad cada (seg.)', o, 'every', 'number', { min: 4 });
   note(g, 'Búsqueda: © OpenStreetMap. Clima: MET Norway.');
 }
-let cameras = [];
-async function loadCameras() {
-  const i = await fetch('/api/info').then(r => r.json()).catch(() => null);
-  if (i && JSON.stringify(i.cameras) !== JSON.stringify(cameras)) { cameras = i.cameras; if (tab === 'invitados' && current() === 'camara') drawInspector(); }
-}
-
 function panelGuests(body) {
   const cfg = profile().call, s = current();
   if (s === 'sala' || !cfg.enabled) {
@@ -477,9 +481,7 @@ function panelGuests(body) {
   if (s === 'sala') {
     const me = group(body, 'Vos');
     field(me, 'Tu nombre', cfg.host, 'name', 'text');
-    note(me, 'Tu imagen es tu cámara de OBS: no entrás a la sala con video.');
-    const hb = button(me, 'Enlace solo de micrófono', () => copy(micLink(cfg), hb), '', 'link');
-    note(me, 'Opcional: abrilo si querés que los invitados te escuchen y escucharlos. Usá auriculares.');
+    note(me, 'Para que te vean y escuchen, tocá "Entrar a la videollamada" (debajo de los controles). Elegí cámara y micrófono en la pestaña Cámara.');
     cfg.guests.forEach((guest, i) => {
       const c = group(body, 'Invitado ' + (i + 1));
       field(c, 'Nombre', guest, 'name', 'text');
@@ -494,14 +496,19 @@ function panelGuests(body) {
     }), 'ghost');
   }
   if (s === 'camara') {
-    const c = group(body, 'Tu cámara');
-    const list = { '': cameras.length ? `Automática (${cameras[0]})` : 'Automática' };
-    for (const n of cameras) list[n] = n;
-    if (cfg.obs.source && !cameras.includes(cfg.obs.source)) list[cfg.obs.source] = cfg.obs.source + ' (no está)';
-    field(c, 'Cámara de OBS', cfg.obs, 'source', list);
-    note(c, cameras.length ? 'Se acomoda sola, centrada, en tu cuadro. Tiene que estar en la escena que estás transmitiendo.'
+    const c = group(body, 'Tu cámara y micrófono');
+    const options = (names, value) => {
+      const list = { '': names.length ? `Automático (${names[0]})` : 'Automático' };
+      for (const n of names) list[n] = n;
+      if (value && !names.includes(value)) list[value] = value + ' (no está)';
+      return list;
+    };
+    field(c, 'Cámara de OBS', cfg.obs, 'source', options(media.cameras, cfg.obs.source));
+    field(c, 'Micrófono de OBS', cfg.obs, 'mic', options(media.mics.map(m => m.name), cfg.obs.mic));
+    field(c, 'Los invitados te ven con', cfg.host, 'video', { camera: 'Tu cámara sola', program: 'La salida del programa' });
+    note(c, media.cameras.length ? 'La cámara se centra sola en tu cuadro y tiene que estar en la escena que transmitís. Si cambiás algo con la videollamada abierta, salí y volvé a entrar.'
       : 'Todavía no hay cámaras: agregá en OBS una fuente "Dispositivo de captura de video".');
-    loadCameras();
+    loadMedia().then(changed => { if (changed && tab === 'invitados' && current() === 'camara') drawInspector(); });
     const a = group(body, 'Audio y vertical');
     field(a, 'El audio sale por', cfg, 'audio', { h: 'La salida horizontal', v: 'La salida vertical' });
     field(a, 'Invitados también en vertical', cfg, 'vertical', 'check');

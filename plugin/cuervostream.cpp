@@ -73,29 +73,143 @@ static std::string DataFile(const char *name)
 	return std::string(dir.Get()) + "/" + name;
 }
 
-static void ListCameras()
+static std::string vcamState;
+
+/* Nombre que Windows le da al micrófono de una fuente de audio; vacío si es el predeterminado. */
+static std::string MicDevice(obs_source_t *source)
+{
+	obs_data_t *settings = obs_source_get_settings(source);
+	const std::string id = obs_data_get_string(settings, "device_id");
+	obs_data_release(settings);
+	std::string name;
+	obs_properties_t *props = obs_source_properties(source);
+	obs_property_t *list = props ? obs_properties_get(props, "device_id") : nullptr;
+	for (size_t i = 0; list && id != "default" && i < obs_property_list_item_count(list); i++) {
+		if (id == obs_property_list_item_string(list, i))
+			name = obs_property_list_item_name(list, i);
+	}
+	obs_properties_destroy(props);
+	return name;
+}
+
+static void ListDevices()
 {
 	static std::string last;
-	obs_data_array_t *list = obs_data_array_create();
+	struct Lists {
+		obs_data_array_t *cameras, *mics;
+	} lists = {obs_data_array_create(), obs_data_array_create()};
 	obs_enum_sources(
 		[](void *param, obs_source_t *source) {
-			if (strcmp(obs_source_get_unversioned_id(source), "dshow_input") == 0) {
+			auto *l = static_cast<Lists *>(param);
+			const char *id = obs_source_get_unversioned_id(source);
+			const bool camera = strcmp(id, "dshow_input") == 0;
+			if (camera || strcmp(id, "wasapi_input_capture") == 0) {
 				obs_data_t *entry = obs_data_create();
 				obs_data_set_string(entry, "name", obs_source_get_name(source));
-				obs_data_array_push_back(static_cast<obs_data_array_t *>(param), entry);
+				if (!camera)
+					obs_data_set_string(entry, "device", MicDevice(source).c_str());
+				obs_data_array_push_back(camera ? l->cameras : l->mics, entry);
 				obs_data_release(entry);
 			}
 			return true;
 		},
-		list);
+		&lists);
 	obs_data_t *root = obs_data_create();
-	obs_data_set_array(root, "camaras", list);
+	obs_data_set_array(root, "camaras", lists.cameras);
+	obs_data_set_array(root, "microfonos", lists.mics);
+	obs_data_set_string(root, "vcam", vcamState.c_str());
 	const std::string json = obs_data_get_json(root);
 	if (json != last &&
 	    os_quick_write_utf8_file(DataFile("camaras.json").c_str(), json.c_str(), json.size(), false))
 		last = json;
 	obs_data_release(root);
-	obs_data_array_release(list);
+	obs_data_array_release(lists.cameras);
+	obs_data_array_release(lists.mics);
+}
+
+/* ---------- cámara virtual para la videollamada ----------
+ * "program" usa la cámara virtual de siempre; "camera" manda solo la cámara, sin gráficos ni invitados. */
+static obs_output_t *ownCam = nullptr;
+static obs_view_t *camView = nullptr;
+static obs_scene_t *camScene = nullptr;
+static bool startedProgram = false;
+static std::string vcamKey;
+
+static void StopVcam()
+{
+	if (ownCam) {
+		obs_output_stop(ownCam);
+		obs_output_release(ownCam);
+		ownCam = nullptr;
+	}
+	if (camView) {
+		obs_view_remove(camView);
+		obs_view_set_source(camView, 0, nullptr);
+		obs_view_destroy(camView);
+		camView = nullptr;
+	}
+	if (camScene) {
+		obs_scene_release(camScene);
+		camScene = nullptr;
+	}
+	if (startedProgram) {
+		obs_frontend_stop_virtualcam();
+		startedProgram = false;
+	}
+	vcamKey.clear();
+	vcamState.clear();
+}
+
+static bool StartCameraOnly(const char *name)
+{
+	obs_source_t *source = obs_get_source_by_name(name);
+	obs_video_info video;
+	if (!source || !obs_get_video_info(&video)) {
+		obs_source_release(source);
+		return false;
+	}
+	camScene = obs_scene_create_private("cuervostream_vcam");
+	obs_sceneitem_t *item = obs_scene_add(camScene, source);
+	obs_source_release(source);
+	if (!item)
+		return false;
+	vec2 size;
+	vec2_set(&size, float(video.base_width), float(video.base_height));
+	obs_sceneitem_set_bounds_type(item, OBS_BOUNDS_SCALE_OUTER);
+	obs_sceneitem_set_bounds_crop(item, true);
+	obs_sceneitem_set_bounds(item, &size);
+
+	camView = obs_view_create();
+	obs_view_set_source(camView, 0, obs_scene_get_source(camScene));
+	video_t *output = obs_view_add(camView);
+	ownCam = obs_output_create("virtualcam_output", "cuervostream_vcam", nullptr, nullptr);
+	if (!output || !ownCam)
+		return false;
+	obs_output_set_media(ownCam, output, obs_get_audio());
+	return obs_output_start(ownCam);
+}
+
+static void WatchVcam()
+{
+	obs_data_t *want = obs_data_create_from_json_file(DataFile("vcam.json").c_str());
+	const std::string mode = want ? obs_data_get_string(want, "mode") : "";
+	const std::string source = want ? obs_data_get_string(want, "source") : "";
+	const std::string key = mode.empty() ? "" : mode + "\n" + source;
+	obs_data_release(want);
+	if (key == vcamKey)
+		return;
+	StopVcam();
+	vcamKey = key;
+	if (mode.empty())
+		return;
+	bool ok = obs_frontend_virtualcam_active();
+	if (!ok && mode == "camera") {
+		ok = StartCameraOnly(source.c_str());
+	} else if (!ok) {
+		obs_frontend_start_virtualcam();
+		ok = startedProgram = obs_frontend_virtualcam_active();
+	}
+	vcamState = ok ? "ok" : "error";
 }
 
 static obs_sceneitem_t *FindItem(const char *scene, const char *source)
@@ -233,12 +347,16 @@ static void MoveCamera()
 	obs_source_release(current);
 }
 
+static QPointer<QTimer> watcher;
+
 static void WatchCamera()
 {
-	auto *timer = new QTimer(static_cast<QMainWindow *>(obs_frontend_get_main_window()));
+	QTimer *timer = new QTimer(static_cast<QMainWindow *>(obs_frontend_get_main_window()));
+	watcher = timer;
 	QObject::connect(timer, &QTimer::timeout, [ticks = 0]() mutable {
+		WatchVcam();
 		if (ticks++ % 10 == 0)
-			ListCameras();
+			ListDevices();
 		MoveCamera();
 	});
 	timer->start(200);
@@ -284,8 +402,14 @@ static void OnEvent(enum obs_frontend_event event, void *)
 			AddGraphics();
 			os_quick_write_utf8_file(marker, "1", 1, false);
 		}
-	} else if (event == OBS_FRONTEND_EVENT_EXIT && panel) {
-		panel->closeBrowser();
+	} else if (event == OBS_FRONTEND_EVENT_SCENE_COLLECTION_CLEANUP) {
+		StopVcam(); // suelta las fuentes antes de que OBS las cierre
+	} else if (event == OBS_FRONTEND_EVENT_EXIT) {
+		if (watcher)
+			watcher->stop();
+		StopVcam();
+		if (panel)
+			panel->closeBrowser();
 	}
 }
 

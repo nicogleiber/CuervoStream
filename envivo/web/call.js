@@ -4,17 +4,15 @@ const SLOTS = ['s1', 's2', 's3'];
 const rnd = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
 const newCallCfg = () => ({
   enabled: false, room: 'ev' + rnd(10), password: rnd(10),
-  host: { sid: 'host' + rnd(8), name: 'Conductor' },
+  host: { sid: 'host' + rnd(8), name: 'Conductor', video: 'camera' },
   guests: SLOTS.map((_, i) => ({ sid: 'inv' + (i + 1) + rnd(8), name: 'Invitado ' + (i + 1) })),
-  obs: { source: '' }, audio: 'h', vertical: true,
+  obs: { source: '', mic: '' }, audio: 'h', vertical: true,
   bg: '#141a2b', border: '#e5383b', borderW: 5, gap: 24, shape: null, nameBg: '#e5383b', nameFg: '#ffffff'
 });
 const withCall = p => { p.call ||= newCallCfg(); const d = newCallCfg(); for (const k in d) if (p.call[k] === undefined) p.call[k] = d[k]; return p; };
 
 const vdoLink = (cfg, params) => VDO + '?' + new URLSearchParams({ room: cfg.room, password: cfg.password }) + '&' + params;
 const guestLink = (cfg, g) => vdoLink(cfg, `push=${g.sid}&webcam&label=${encodeURIComponent(g.name)}`);
-// Opcional, solo micrófono: la imagen del conductor es siempre la cámara de OBS, nunca VDO.Ninja.
-const micLink = cfg => vdoLink(cfg, `push=${cfg.host.sid}&webcam&videodevice=0&label=${encodeURIComponent(cfg.host.name)}`);
 const viewLink = (cfg, sid, extra = '') => vdoLink(cfg, `view=${sid}&solo&cleanoutput&transparent&cover&nocontrols${extra}`);
 
 // Quiénes se ven: vos y los invitados puestos al aire que estén conectados.
