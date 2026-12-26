@@ -4,7 +4,7 @@ const SLOTS = ['s1', 's2', 's3'];
 const rnd = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
 const newCallCfg = () => ({
   enabled: false, room: 'ev' + rnd(10), password: rnd(10),
-  host: { sid: 'host' + rnd(8), name: 'Conductor', video: 'camera' },
+  host: { sid: 'host' + rnd(8), name: 'Conductor' },
   guests: SLOTS.map((_, i) => ({ sid: 'inv' + (i + 1) + rnd(8), name: 'Invitado ' + (i + 1) })),
   obs: { source: '', mic: '' }, audio: 'h', vertical: true,
   bg: '#141a2b', border: '#e5383b', borderW: 5, gap: 24, shape: null, nameBg: '#e5383b', nameFg: '#ffffff'

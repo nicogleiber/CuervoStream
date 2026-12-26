@@ -443,7 +443,7 @@ func main() {
 		}
 	}
 	pin = loadPin()
-	for _, f := range []string{"camara.json", "vcam.json"} { // al abrir no hay videollamada
+	for _, f := range []string{"camara.json", "llamada.json"} { // al abrir no hay videollamada
 		os.Remove(filepath.Join(dataDir, f))
 	}
 	if b, err := os.ReadFile(filepath.Join(dataDir, "datos.json")); err == nil {
@@ -475,10 +475,10 @@ func main() {
 	mux.HandleFunc("/api/login", login)
 	mux.HandleFunc("/api/presence", presence)
 	mux.HandleFunc("/api/camera", camera)
-	mux.HandleFunc("/api/vcam", vcam)
+	mux.HandleFunc("/api/call", hostCall)
 	mux.HandleFunc("/api/upload", upload)
 	mux.HandleFunc("/api/info", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{"pin": pin, "urls": lanURLs(), "cameras": cameraList(), "mics": micList(), "vcam": readDevices().Vcam, "visitors": visitorList()})
+		json.NewEncoder(w).Encode(map[string]any{"pin": pin, "urls": lanURLs(), "cameras": cameraList(), "mics": micList(), "oncall": onCall(), "callstate": readDevices().Llamada, "visitors": visitorList()})
 	})
 	fontRoutes(mux)
 	extraRoutes(mux)

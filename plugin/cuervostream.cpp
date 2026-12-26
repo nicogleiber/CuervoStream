@@ -12,6 +12,7 @@
 #include <QTimer>
 
 #include <cstring>
+#include <map>
 #include <string>
 
 #include "launcher.hpp"
@@ -73,7 +74,7 @@ static std::string DataFile(const char *name)
 	return std::string(dir.Get()) + "/" + name;
 }
 
-static std::string vcamState;
+static std::string callState; // "", "ok" o el motivo del error
 
 /* Nombre que Windows le da al micrófono de una fuente de audio; vacío si es el predeterminado. */
 static std::string MicDevice(obs_source_t *source)
@@ -117,7 +118,7 @@ static void ListDevices()
 	obs_data_t *root = obs_data_create();
 	obs_data_set_array(root, "camaras", lists.cameras);
 	obs_data_set_array(root, "microfonos", lists.mics);
-	obs_data_set_string(root, "vcam", vcamState.c_str());
+	obs_data_set_string(root, "llamada", callState.c_str());
 	const std::string json = obs_data_get_json(root);
 	if (json != last &&
 	    os_quick_write_utf8_file(DataFile("camaras.json").c_str(), json.c_str(), json.size(), false))
@@ -127,89 +128,202 @@ static void ListDevices()
 	obs_data_array_release(lists.mics);
 }
 
-/* ---------- cámara virtual para la videollamada ----------
- * "program" usa la cámara virtual de siempre; "camera" manda solo la cámara, sin gráficos ni invitados. */
-static obs_output_t *ownCam = nullptr;
+/* ---------- el conductor en la videollamada ----------
+ * OBS envía directo a la sala de VDO.Ninja (complemento obs-vdoninja) solo la cámara elegida y el
+ * micrófono elegido. No usa la salida de la transmisión ni cámara virtual. */
+static const int CALL_MIX = 5; // pista 6: solo el micrófono mientras dura la llamada
+
+static obs_output_t *callOutput = nullptr;
+static obs_service_t *callService = nullptr;
+static obs_encoder_t *callVideo = nullptr;
+static obs_encoder_t *callAudio = nullptr;
 static obs_view_t *camView = nullptr;
 static obs_scene_t *camScene = nullptr;
-static bool startedProgram = false;
-static std::string vcamKey;
+static std::string callKey, callMic;
+static int callIdle = 0;
+static std::map<std::string, uint32_t> mixers; // cómo estaban las pistas de cada fuente
+static int oldMonitoring = -1;
 
-static void StopVcam()
+static void OnlyMicOnCallTrack()
 {
-	if (ownCam) {
-		obs_output_stop(ownCam);
-		obs_output_release(ownCam);
-		ownCam = nullptr;
+	obs_enum_sources(
+		[](void *, obs_source_t *source) {
+			if (!(obs_source_get_output_flags(source) & OBS_SOURCE_AUDIO))
+				return true;
+			const std::string name = obs_source_get_name(source);
+			const uint32_t now = obs_source_get_audio_mixers(source);
+			const uint32_t bit = 1u << CALL_MIX;
+			const uint32_t want = name == callMic ? (now | bit) : (now & ~bit);
+			if (want != now) {
+				mixers.emplace(name, now);
+				obs_source_set_audio_mixers(source, want);
+			}
+			return true;
+		},
+		nullptr);
+}
+
+// El conductor escucha por sus auriculares a los invitados que están al aire.
+static void Listen(bool on)
+{
+	obs_source_t *graphics = obs_get_source_by_name(SOURCE_NAME);
+	if (!graphics)
+		return;
+	if (on) {
+		oldMonitoring = obs_source_get_monitoring_type(graphics);
+		obs_source_set_monitoring_type(graphics, OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT);
+	} else if (oldMonitoring >= 0) {
+		obs_source_set_monitoring_type(graphics, obs_monitoring_type(oldMonitoring));
+		oldMonitoring = -1;
 	}
+	obs_source_release(graphics);
+}
+
+static void StopCall()
+{
+	if (callOutput) {
+		obs_output_stop(callOutput);
+		obs_output_release(callOutput);
+		callOutput = nullptr;
+	}
+	obs_service_release(callService);
+	obs_encoder_release(callVideo);
+	obs_encoder_release(callAudio);
+	callService = nullptr;
+	callVideo = callAudio = nullptr;
 	if (camView) {
 		obs_view_remove(camView);
 		obs_view_set_source(camView, 0, nullptr);
 		obs_view_destroy(camView);
 		camView = nullptr;
 	}
-	if (camScene) {
-		obs_scene_release(camScene);
-		camScene = nullptr;
+	obs_scene_release(camScene);
+	camScene = nullptr;
+	for (const auto &entry : mixers) {
+		obs_source_t *source = obs_get_source_by_name(entry.first.c_str());
+		if (source)
+			obs_source_set_audio_mixers(source, entry.second);
+		obs_source_release(source);
 	}
-	if (startedProgram) {
-		obs_frontend_stop_virtualcam();
-		startedProgram = false;
-	}
-	vcamKey.clear();
-	vcamState.clear();
+	mixers.clear();
+	Listen(false);
+	callKey.clear();
+	callMic.clear();
+	callState.clear();
 }
 
-static bool StartCameraOnly(const char *name)
+static bool StartOutput(obs_data_t *settings, const char *videoEncoder, video_t *video)
 {
-	obs_source_t *source = obs_get_source_by_name(name);
-	obs_video_info video;
-	if (!source || !obs_get_video_info(&video)) {
-		obs_source_release(source);
-		return false;
+	obs_data_t *v = obs_data_create();
+	obs_data_set_string(v, "rate_control", "CBR");
+	obs_data_set_int(v, "bitrate", 2500);
+	obs_data_set_int(v, "keyint_sec", 2);
+	obs_data_set_int(v, "bf", 0);
+	obs_data_set_string(v, "profile", "baseline");
+	if (strcmp(videoEncoder, "obs_x264") == 0) {
+		obs_data_set_string(v, "preset", "veryfast");
+		obs_data_set_string(v, "tune", "zerolatency");
+	} else {
+		obs_data_set_string(v, "tune", "ll");
 	}
-	camScene = obs_scene_create_private("cuervostream_vcam");
-	obs_sceneitem_t *item = obs_scene_add(camScene, source);
-	obs_source_release(source);
-	if (!item)
+	callVideo = obs_video_encoder_create(videoEncoder, "cuervostream_call_video", v, nullptr);
+	obs_data_release(v);
+
+	obs_data_t *a = obs_data_create();
+	obs_data_set_int(a, "bitrate", 64);
+	callAudio = obs_audio_encoder_create("ffmpeg_opus", "cuervostream_call_audio", a, CALL_MIX, nullptr);
+	obs_data_release(a);
+
+	callService = obs_service_create_private("vdoninja_service", "cuervostream_call_service", settings);
+	callOutput = obs_output_create("vdoninja_output", "cuervostream_call", settings, nullptr);
+	if (!callVideo || !callAudio || !callService || !callOutput)
 		return false;
+	obs_encoder_set_video(callVideo, video);
+	obs_encoder_set_audio(callAudio, obs_get_audio());
+	obs_output_set_service(callOutput, callService);
+	obs_output_set_video_encoder(callOutput, callVideo);
+	obs_output_set_audio_encoder(callOutput, callAudio, 0);
+	return obs_output_start(callOutput);
+}
+
+static std::string StartCall(obs_data_t *want)
+{
+	obs_source_t *camera = obs_get_source_by_name(obs_data_get_string(want, "source"));
+	obs_source_t *mic = obs_get_source_by_name(obs_data_get_string(want, "mic"));
+	const bool haveMic = mic != nullptr;
+	obs_source_release(mic);
+	obs_video_info video;
+	if (!camera || !haveMic || !obs_get_video_info(&video)) {
+		const bool noCamera = !camera;
+		obs_source_release(camera);
+		return noCamera ? "No encontré la cámara en OBS." : "No encontré el micrófono en OBS.";
+	}
+
+	camScene = obs_scene_create_private("cuervostream_call");
+	obs_sceneitem_t *item = obs_scene_add(camScene, camera);
+	obs_source_release(camera);
+	if (!item)
+		return "No pude usar esa cámara.";
 	vec2 size;
 	vec2_set(&size, float(video.base_width), float(video.base_height));
 	obs_sceneitem_set_bounds_type(item, OBS_BOUNDS_SCALE_OUTER);
 	obs_sceneitem_set_bounds_crop(item, true);
 	obs_sceneitem_set_bounds(item, &size);
-
 	camView = obs_view_create();
 	obs_view_set_source(camView, 0, obs_scene_get_source(camScene));
-	video_t *output = obs_view_add(camView);
-	ownCam = obs_output_create("virtualcam_output", "cuervostream_vcam", nullptr, nullptr);
-	if (!output || !ownCam)
-		return false;
-	obs_output_set_media(ownCam, output, obs_get_audio());
-	return obs_output_start(ownCam);
+	video.output_width = 1280; // alcanza para un cuadro y pesa menos
+	video.output_height = 720;
+	video_t *output = obs_view_add2(camView, &video);
+	if (!output)
+		return "No pude preparar el video.";
+
+	callMic = obs_data_get_string(want, "mic");
+	OnlyMicOnCallTrack();
+	Listen(true);
+
+	obs_data_t *settings = obs_data_create();
+	obs_data_set_string(settings, "stream_id", obs_data_get_string(want, "stream"));
+	obs_data_set_string(settings, "room_id", obs_data_get_string(want, "room"));
+	obs_data_set_string(settings, "password", obs_data_get_string(want, "password"));
+	obs_data_set_int(settings, "bitrate", 2500);
+	obs_data_set_int(settings, "max_viewers", 6);
+	obs_data_set_int(settings, "audio_encoder_index", 0);
+	bool ok = StartOutput(settings, "obs_nvenc_h264_tex", output); // placa NVIDIA
+	if (!ok) {
+		if (callOutput) {
+			obs_output_release(callOutput);
+			callOutput = nullptr;
+		}
+		obs_service_release(callService);
+		obs_encoder_release(callVideo);
+		obs_encoder_release(callAudio);
+		ok = StartOutput(settings, "obs_x264", output); // sin placa compatible, por procesador
+	}
+	obs_data_release(settings);
+	if (ok)
+		return "ok";
+	const char *error = callOutput ? obs_output_get_last_error(callOutput) : nullptr;
+	return error && *error ? error : "No pude entrar a la sala.";
 }
 
-static void WatchVcam()
+static void WatchCall()
 {
-	obs_data_t *want = obs_data_create_from_json_file(DataFile("vcam.json").c_str());
-	const std::string mode = want ? obs_data_get_string(want, "mode") : "";
-	const std::string source = want ? obs_data_get_string(want, "source") : "";
-	const std::string key = mode.empty() ? "" : mode + "\n" + source;
-	obs_data_release(want);
-	if (key == vcamKey)
-		return;
-	StopVcam();
-	vcamKey = key;
-	if (mode.empty())
-		return;
-	bool ok = obs_frontend_virtualcam_active();
-	if (!ok && mode == "camera") {
-		ok = StartCameraOnly(source.c_str());
-	} else if (!ok) {
-		obs_frontend_start_virtualcam();
-		ok = startedProgram = obs_frontend_virtualcam_active();
+	obs_data_t *want = obs_data_create_from_json_file(DataFile("llamada.json").c_str());
+	const bool on = want && obs_data_get_bool(want, "on");
+	const std::string key = on ? obs_data_get_json(want) : "";
+	if (key != callKey) {
+		StopCall();
+		callKey = key;
+		callIdle = 0;
+		if (on)
+			callState = StartCall(want);
+	} else if (on && callOutput && callState == "ok") {
+		OnlyMicOnCallTrack(); // por si se agregó una fuente con sonido
+		callIdle = obs_output_active(callOutput) ? 0 : callIdle + 1;
+		if (callIdle > 100) // unos 20 segundos sin conexión
+			callState = "Se cortó la conexión con la sala. Salí y volvé a entrar.";
 	}
-	vcamState = ok ? "ok" : "error";
+	obs_data_release(want);
 }
 
 static obs_sceneitem_t *FindItem(const char *scene, const char *source)
@@ -354,7 +468,7 @@ static void WatchCamera()
 	QTimer *timer = new QTimer(static_cast<QMainWindow *>(obs_frontend_get_main_window()));
 	watcher = timer;
 	QObject::connect(timer, &QTimer::timeout, [ticks = 0]() mutable {
-		WatchVcam();
+		WatchCall();
 		if (ticks++ % 10 == 0)
 			ListDevices();
 		MoveCamera();
@@ -403,11 +517,11 @@ static void OnEvent(enum obs_frontend_event event, void *)
 			os_quick_write_utf8_file(marker, "1", 1, false);
 		}
 	} else if (event == OBS_FRONTEND_EVENT_SCENE_COLLECTION_CLEANUP) {
-		StopVcam(); // suelta las fuentes antes de que OBS las cierre
+		StopCall(); // suelta las fuentes antes de que OBS las cierre
 	} else if (event == OBS_FRONTEND_EVENT_EXIT) {
 		if (watcher)
 			watcher->stop();
-		StopVcam();
+		StopCall();
 		if (panel)
 			panel->closeBrowser();
 	}

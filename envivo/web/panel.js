@@ -33,7 +33,7 @@ const PROPS = {
   logos: { archivo: 'Archivo', tamano: P.tamano, forma: P.forma, posicion: P.posicion, animacion: 'Animación' },
   reloj: { contenido: 'Texto', ...P },
   carteles: { contenido: 'Texto', ...P },
-  invitados: { sala: 'Sala', camara: 'Cámara', tamano: P.tamano, color: P.color, tipo: P.tipo, forma: P.forma, mensajes: 'Mensajes' }
+  invitados: { sala: 'Sala', camara: 'Audio', tamano: P.tamano, color: P.color, tipo: P.tipo, forma: P.forma, mensajes: 'Mensajes' }
 };
 const item = { logos: 'canal', reloj: 'clock', carteles: 'badge' }, prop = {};
 
@@ -256,7 +256,6 @@ function toggle(parent, text, on, fn) {
 function drawDeck() {
   if (!S) return;
   liveControls($('deck'), profile(), live, { texts: mode === 'live' });
-  drawHost(profile().call);
 }
 
 /* ---------- panel de propiedades: un panel por elemento, una pestaña por propiedad ---------- */
@@ -471,6 +470,19 @@ function clockContent(g, o) {
   field(g, 'Cambiar de ciudad cada (seg.)', o, 'every', 'number', { min: 4 });
   note(g, 'Búsqueda: © OpenStreetMap. Clima: MET Norway.');
 }
+// Mientras la pestaña Sala está a la vista, se actualiza el estado de la videollamada.
+let callTimer = null;
+function watchCall() {
+  if (callTimer) return;
+  const check = async () => {
+    if (mode !== 'config' || tab !== 'invitados' || current() !== 'sala') { clearInterval(callTimer); callTimer = null; return; }
+    // No se redibuja mientras estás escribiendo o eligiendo.
+    if (!$('ibody').contains(document.activeElement) && await loadMedia()) drawInspector();
+  };
+  callTimer = setInterval(check, 2000);
+  loadMedia().then(changed => { if (changed) drawInspector(); });
+}
+
 function panelGuests(body) {
   const cfg = profile().call, s = current();
   if (s === 'sala' || !cfg.enabled) {
@@ -481,7 +493,23 @@ function panelGuests(body) {
   if (s === 'sala') {
     const me = group(body, 'Vos');
     field(me, 'Tu nombre', cfg.host, 'name', 'text');
-    note(me, 'Para que te vean y escuchen, tocá "Entrar a la videollamada" (debajo de los controles). Elegí cámara y micrófono en la pestaña Cámara.');
+    const options = (names, value) => {
+      const list = { '': names.length ? `Automático (${names[0]})` : 'Automático' };
+      for (const n of names) list[n] = n;
+      if (value && !names.includes(value)) list[value] = value + ' (no está)';
+      return list;
+    };
+    field(me, 'Cámara de OBS', cfg.obs, 'source', options(media.cameras, cfg.obs.source));
+    field(me, 'Micrófono de OBS', cfg.obs, 'mic', options(media.mics.map(m => m.name), cfg.obs.mic));
+    const b = button(me, media.oncall ? 'Salir de la videollamada' : 'Entrar a la videollamada', async () => {
+      await setCall(cfg, !media.oncall); await loadMedia(); drawInspector();
+    }, media.oncall ? 'on' : 'main');
+    b.disabled = !media.oncall && (!media.cameras.length || !media.mics.length);
+    el('small', '', me).textContent = callMessage(); me.lastChild.setAttribute('aria-live', 'polite');
+    note(me, !media.cameras.length || !media.mics.length
+      ? 'Para entrar hacen falta en OBS una fuente "Dispositivo de captura de video" y un micrófono.'
+      : 'Usá auriculares y silenciá "Audio del escritorio" en OBS. Si cambiás cámara o micrófono estando dentro, salí y volvé a entrar.');
+    watchCall();
     cfg.guests.forEach((guest, i) => {
       const c = group(body, 'Invitado ' + (i + 1));
       field(c, 'Nombre', guest, 'name', 'text');
@@ -496,19 +524,6 @@ function panelGuests(body) {
     }), 'ghost');
   }
   if (s === 'camara') {
-    const c = group(body, 'Tu cámara y micrófono');
-    const options = (names, value) => {
-      const list = { '': names.length ? `Automático (${names[0]})` : 'Automático' };
-      for (const n of names) list[n] = n;
-      if (value && !names.includes(value)) list[value] = value + ' (no está)';
-      return list;
-    };
-    field(c, 'Cámara de OBS', cfg.obs, 'source', options(media.cameras, cfg.obs.source));
-    field(c, 'Micrófono de OBS', cfg.obs, 'mic', options(media.mics.map(m => m.name), cfg.obs.mic));
-    field(c, 'Los invitados te ven con', cfg.host, 'video', { camera: 'Tu cámara sola', program: 'La salida del programa' });
-    note(c, media.cameras.length ? 'La cámara se centra sola en tu cuadro y tiene que estar en la escena que transmitís. Si cambiás algo con la videollamada abierta, salí y volvé a entrar.'
-      : 'Todavía no hay cámaras: agregá en OBS una fuente "Dispositivo de captura de video".');
-    loadMedia().then(changed => { if (changed && tab === 'invitados' && current() === 'camara') drawInspector(); });
     const a = group(body, 'Audio y vertical');
     field(a, 'El audio sale por', cfg, 'audio', { h: 'La salida horizontal', v: 'La salida vertical' });
     field(a, 'Invitados también en vertical', cfg, 'vertical', 'check');

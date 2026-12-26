@@ -21,3 +21,16 @@ func TestCameraFile(t *testing.T) {
 		}
 	}
 }
+
+func TestCallFileUsesFirstDevices(t *testing.T) {
+	defer func(d string) { dataDir = d }(dataDir)
+	dataDir = t.TempDir()
+	os.WriteFile(filepath.Join(dataDir, "camaras.json"), []byte(`{"camaras":[{"name":"Cam"}],"microfonos":[{"name":"Mic"}]}`), 0o600)
+	if err := writeCall(callRequest{On: true, Room: "r", Stream: "s"}); err != nil || !onCall() {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(dataDir, "llamada.json"))
+	if !strings.Contains(string(b), `"source":"Cam"`) || !strings.Contains(string(b), `"mic":"Mic"`) {
+		t.Fatal(string(b))
+	}
+}

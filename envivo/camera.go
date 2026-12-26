@@ -22,7 +22,7 @@ type devices struct {
 		Name   string `json:"name"`
 		Device string `json:"device"`
 	}
-	Vcam string // "ok" o "error" después de pedir la cámara virtual
+	Llamada string // "ok" o el motivo por el que no se pudo entrar
 }
 
 func readDevices() (in devices) {
@@ -61,18 +61,41 @@ func writeJSON(name string, v any) error {
 	return os.Rename(tmp, filepath.Join(dataDir, name))
 }
 
-// Qué muestra la cámara virtual con la que el conductor entra a la videollamada.
-func vcam(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Mode, Source string }
-	if r.Method != "POST" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in) != nil ||
-		(in.Mode != "" && in.Mode != "camera" && in.Mode != "program") {
-		http.Error(w, "pedido inválido", 400)
-		return
-	}
+// El conductor entra o sale de la videollamada; el módulo de CuervoStream hace el envío desde OBS.
+type callRequest struct {
+	On       bool   `json:"on"`
+	Room     string `json:"room"`
+	Password string `json:"password"`
+	Stream   string `json:"stream"`
+	Source   string `json:"source"`
+	Mic      string `json:"mic"`
+}
+
+func writeCall(in callRequest) error {
 	if list := cameraList(); in.Source == "" && len(list) > 0 {
 		in.Source = list[0]
 	}
-	if err := writeJSON("vcam.json", map[string]any{"mode": in.Mode, "source": in.Source}); err != nil {
+	if mics := readDevices().Microfonos; in.Mic == "" && len(mics) > 0 {
+		in.Mic = mics[0].Name
+	}
+	return writeJSON("llamada.json", in)
+}
+
+func onCall() bool {
+	var in callRequest
+	b, _ := os.ReadFile(filepath.Join(dataDir, "llamada.json"))
+	json.Unmarshal(b, &in)
+	return in.On
+}
+
+func hostCall(w http.ResponseWriter, r *http.Request) {
+	var in callRequest
+	if r.Method != "POST" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<11)).Decode(&in) != nil ||
+		(in.On && (in.Room == "" || in.Stream == "")) {
+		http.Error(w, "pedido inválido", 400)
+		return
+	}
+	if err := writeCall(in); err != nil {
 		http.Error(w, err.Error(), 500)
 	}
 }
