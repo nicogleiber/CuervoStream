@@ -95,3 +95,14 @@ body.ui.app.live{grid-template-columns:minmax(0,1fr)}
 #dlg .qr{width:180px;height:180px;background:#fff;padding:8px;border-radius:8px;display:block;margin:8px auto}
 #dlg p{white-space:pre-line}
 .visitors .ok{color:#4ade80;font-weight:600}
+
+/* Panel angosto o bajo: la barra y las pestañas nunca se encogen ni se esconden. */
+@media(max-width:1000px){
+  body.ui.app{height:auto}
+  .bar,.rail{flex:none}
+  .bar{flex-wrap:wrap;overflow:visible;padding:8px 12px;row-gap:6px}
+  .bar .spacer{display:none}
+  .ui .rail button{overflow:hidden}
+  .rail{overflow-x:auto}
+}
+@media(max-width:480px){.ui .rail button{font-size:10px;padding:4px 1px}}

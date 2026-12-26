@@ -130,6 +130,35 @@ static void GraphicsToTop()
 	obs_source_release(top);
 }
 
+// El video al aire tiene su propia fuente, debajo de los gráficos, para mandar su sonido a la llamada.
+static void VideoToTop(obs_scene_t *scene)
+{
+	obs_source_t *clip = obs_get_source_by_name(VIDEO_NAME);
+	if (!clip) {
+		obs_data_t *settings = obs_data_create();
+		obs_data_set_string(settings, "url", VIDEO_URL);
+		obs_data_set_int(settings, "width", 1920);
+		obs_data_set_int(settings, "height", 1080);
+		obs_data_set_bool(settings, "reroute_audio", true);
+		clip = obs_source_create("browser_source", VIDEO_NAME, settings, nullptr);
+		obs_data_release(settings);
+		if (clip) // para escucharlo por los auriculares
+			obs_source_set_monitoring_type(clip, OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT);
+	}
+	if (clip && !ItemOf(scene, clip)) {
+		obs_sceneitem_t *item = obs_scene_add(scene, clip);
+		obs_video_info video;
+		if (item && obs_get_video_info(&video)) {
+			vec2 size;
+			vec2_set(&size, float(video.base_width), float(video.base_height));
+			obs_sceneitem_set_bounds_type(item, OBS_BOUNDS_SCALE_INNER);
+			obs_sceneitem_set_bounds(item, &size);
+			obs_sceneitem_set_order(item, OBS_ORDER_MOVE_BOTTOM);
+		}
+	}
+	obs_source_release(clip);
+}
+
 static void CreateFixedScene(Layer layer)
 {
 	std::string name = LAYER_NAME[layer];
@@ -166,6 +195,7 @@ static void SyncFixed()
 			GraphicsToTop();
 		return; // el próximo repaso las agrega a las demás
 	}
+	VideoToTop(obs_scene_from_source(layers[TOP]));
 	for (const std::string &name : NormalScenes()) {
 		obs_source_t *source = obs_get_source_by_name(name.c_str());
 		if (!source)

@@ -18,6 +18,9 @@ CUERVOSTREAM - etapa 1 (basado en OBS Studio 33, software libre GPL v2)
 Fuentes fijas: el panel "Fuentes fijas" maneja lo que se ve o suena en todas las escenas
 (encima o de fondo) y en cuáles se oculta. Los gráficos de CuervoStream van ahí solos.
 
+Videos: en "Video" pegá el enlace de un short, TikTok o reel y tocá "Sacar al aire". Los
+invitados lo ven y lo oyen. Instagram necesita "Play" y no vuelve solo.
+
 La videollamada usa el complemento obs-vdoninja de Steve Seguin (AGPL-3.0), sin modificar:
 https://github.com/steveseguin/ninja-obs-plugin
 

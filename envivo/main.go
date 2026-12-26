@@ -32,11 +32,13 @@ type Live struct {
 	Seq   int    `json:"seq"`
 	Logos bool   `json:"logos"`
 	// extras al aire
-	Clock  bool `json:"clock"`
-	Ticker bool `json:"ticker"`
-	Badge  bool `json:"badge"`
-	Social bool `json:"social"`
-	Call   Call `json:"call"`
+	Clock  bool   `json:"clock"`
+	Ticker bool   `json:"ticker"`
+	Badge  bool   `json:"badge"`
+	Social bool   `json:"social"`
+	Call   Call   `json:"call"`
+	Video  Video  `json:"video"`
+	held   string // zócalo sacado mientras hay video
 }
 
 type State struct {
@@ -129,6 +131,13 @@ func act(action, id string, index int, value ...int) {
 		}
 	}
 	switch action {
+	case "video-off", "video-end":
+		if action == "video-end" && (v != live.Video.Seq || live.Video.Loop) {
+			return
+		}
+		videoOff()
+		broadcast()
+		return
 	case "hide":
 		live.OnAir = ""
 	case "logos":
@@ -202,7 +211,7 @@ func guard(next http.Handler) http.Handler {
 				return
 			}
 		}
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src https://vdo.ninja; connect-src 'self'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src https://vdo.ninja https://www.youtube.com https://www.tiktok.com https://www.instagram.com; connect-src 'self'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "no-cache")
 		p := r.URL.Path
@@ -292,6 +301,8 @@ func liveAPI(w http.ResponseWriter, r *http.Request) {
 		Value      int
 		Line       int
 		Text       string
+		Loop, Mute bool
+		HideThird  bool
 	}
 	if r.Method != "POST" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&in) != nil {
 		http.Error(w, "pedido inválido", 400)
@@ -303,7 +314,20 @@ func liveAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	act(in.Action, in.ID, -1, in.Value)
+	var err error
+	switch in.Action {
+	case "ticker-text":
+		err = setTicker(in.Text)
+	case "video":
+		err = videoOn(in.Text, in.Loop, in.Mute, in.HideThird)
+	case "video-play":
+		err = videoClick()
+	default:
+		act(in.Action, in.ID, -1, in.Value)
+	}
+	if err != nil {
+		http.Error(w, err.Error(), 400)
+	}
 }
 
 // setText es lo único del diseño que se puede cambiar desde el celular: el texto de una línea de zócalo.
@@ -443,7 +467,7 @@ func main() {
 		}
 	}
 	pin = loadPin()
-	for _, f := range []string{"camara.json", "llamada.json"} { // al abrir no hay videollamada
+	for _, f := range []string{"camara.json", "llamada.json", "clic.json"} { // al abrir no hay videollamada
 		os.Remove(filepath.Join(dataDir, f))
 	}
 	if b, err := os.ReadFile(filepath.Join(dataDir, "datos.json")); err == nil {
@@ -464,7 +488,7 @@ func main() {
 		case "/":
 			http.Redirect(w, r, "/panel", 302)
 			return
-		case "/panel", "/overlay", "/remote":
+		case "/panel", "/overlay", "/remote", "/video":
 			r.URL.Path += ".html"
 		}
 		static.ServeHTTP(w, r)

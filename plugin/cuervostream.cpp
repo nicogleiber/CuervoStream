@@ -22,6 +22,8 @@ OBS_DECLARE_MODULE()
 #define PANEL_URL "http://localhost:8765/panel"
 #define OVERLAY_URL "http://localhost:8765/overlay"
 #define SOURCE_NAME "CuervoStream gráficos"
+#define VIDEO_NAME "CuervoStream video"
+#define VIDEO_URL "http://localhost:8765/video"
 
 static QCef *cef = nullptr;
 static QPointer<QCefWidget> panel;
@@ -127,7 +129,7 @@ static void OnlyMicOnCallTrack()
 			const std::string name = obs_source_get_name(source);
 			const uint32_t now = obs_source_get_audio_mixers(source);
 			const uint32_t bit = 1u << CALL_MIX;
-			const uint32_t want = name == callMic ? (now | bit) : (now & ~bit);
+			const uint32_t want = name == callMic || name == VIDEO_NAME ? (now | bit) : (now & ~bit);
 			if (want != now) {
 				mixers.emplace(name, now);
 				obs_source_set_audio_mixers(source, want);
@@ -153,6 +155,9 @@ static void Listen(bool on)
 	obs_source_release(graphics);
 }
 
+static obs_sceneitem_t *callCamItem = nullptr, *callClipItem = nullptr;
+static std::string callLayout;
+
 static void StopCall()
 {
 	if (callOutput) {
@@ -173,6 +178,8 @@ static void StopCall()
 	}
 	obs_scene_release(camScene);
 	camScene = nullptr;
+	callCamItem = callClipItem = nullptr;
+	callLayout.clear();
 	for (const auto &entry : mixers) {
 		obs_source_t *source = obs_get_source_by_name(entry.first.c_str());
 		if (source)
@@ -220,6 +227,34 @@ static bool StartOutput(obs_data_t *settings, const char *videoEncoder, video_t 
 	return obs_output_start(callOutput);
 }
 
+// Lo que ven los invitados: tu cámara sola o, con un video al aire, tu cámara y el video.
+static void CallLayout()
+{
+	obs_video_info video;
+	if (!callCamItem || !obs_get_video_info(&video))
+		return;
+	obs_data_t *camera = obs_data_create_from_json_file(DataFile("camara.json").c_str());
+	const bool clip = camera && obs_data_get_bool(camera, "active") && obs_data_get_bool(camera, "video");
+	const std::string key = clip ? obs_data_get_json(camera) : "solo";
+	if (key != callLayout) {
+		callLayout = key;
+		const float kx = video.base_width / 1920.0f, ky = video.base_height / 1080.0f;
+		vec2 pos, size;
+		vec2_set(&pos, 0.0f, 0.0f);
+		vec2_set(&size, float(video.base_width), float(video.base_height));
+		if (clip) {
+			vec2_set(&pos, float(obs_data_get_int(camera, "x")) * kx, float(obs_data_get_int(camera, "y")) * ky);
+			vec2_set(&size, float(obs_data_get_int(camera, "w")) * kx,
+				 float(obs_data_get_int(camera, "h")) * ky);
+		}
+		obs_sceneitem_set_pos(callCamItem, &pos);
+		obs_sceneitem_set_bounds(callCamItem, &size);
+		if (callClipItem)
+			obs_sceneitem_set_visible(callClipItem, clip);
+	}
+	obs_data_release(camera);
+}
+
 static std::string StartCall(obs_data_t *want)
 {
 	obs_source_t *camera = obs_get_source_by_name(obs_data_get_string(want, "source"));
@@ -243,6 +278,17 @@ static std::string StartCall(obs_data_t *want)
 	obs_sceneitem_set_bounds_type(item, OBS_BOUNDS_SCALE_OUTER);
 	obs_sceneitem_set_bounds_crop(item, true);
 	obs_sceneitem_set_bounds(item, &size);
+	callCamItem = item;
+	obs_source_t *clip = obs_get_source_by_name(VIDEO_NAME);
+	if (clip) {
+		callClipItem = obs_scene_add(camScene, clip);
+		if (callClipItem) {
+			obs_sceneitem_set_bounds_type(callClipItem, OBS_BOUNDS_SCALE_INNER);
+			obs_sceneitem_set_bounds(callClipItem, &size);
+		}
+		obs_source_release(clip);
+	}
+	CallLayout();
 	camView = obs_view_create();
 	obs_view_set_source(camView, 0, obs_scene_get_source(camScene));
 	video.output_width = 1280; // alcanza para un cuadro y pesa menos
@@ -293,10 +339,33 @@ static void WatchCall()
 			callState = StartCall(want);
 	} else if (on && callOutput && callState == "ok") {
 		OnlyMicOnCallTrack(); // por si se agregó una fuente con sonido
+		CallLayout();
 		callIdle = obs_output_active(callOutput) ? 0 : callIdle + 1;
 		if (callIdle > 100) // unos 20 segundos sin conexión
 			callState = "Se cortó la conexión con la sala. Salí y volvé a entrar.";
 	}
+	obs_data_release(want);
+}
+
+// Instagram no arranca solo: el botón "Play" del panel llega acá como un clic sobre el video.
+static void WatchClick()
+{
+	static long long last = -1;
+	obs_data_t *want = obs_data_create_from_json_file(DataFile("clic.json").c_str());
+	const long long n = want ? obs_data_get_int(want, "n") : 0;
+	if (last >= 0 && n && n != last) {
+		obs_source_t *clip = obs_get_source_by_name(VIDEO_NAME);
+		if (clip) {
+			obs_mouse_event event = {0, int32_t(obs_data_get_int(want, "x")),
+						 int32_t(obs_data_get_int(want, "y"))};
+			obs_source_send_mouse_move(clip, &event, false);
+			obs_source_send_mouse_click(clip, &event, MOUSE_LEFT, false, 1);
+			obs_source_send_mouse_click(clip, &event, MOUSE_LEFT, true, 1);
+			obs_source_release(clip);
+		}
+	}
+	if (n || last < 0)
+		last = n;
 	obs_data_release(want);
 }
 
@@ -449,6 +518,7 @@ static void WatchCamera()
 				fixedPanel->Refresh();
 		}
 		WatchCall();
+		WatchClick();
 		if (ticks++ % 10 == 0)
 			ListDevices();
 		MoveCamera();

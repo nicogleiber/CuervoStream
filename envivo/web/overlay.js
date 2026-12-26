@@ -9,8 +9,9 @@ let last = null;
 const call = makeCall(stage, f, { live: true });
 const connected = new Set();
 function drawCall({ p, live }) {
-  const { host } = call.update(p, live.call);
-  if (f === 'h') sendCamera(p.call || newCallCfg(), host);
+  const video = f === 'h' && !!live.video?.on;
+  const { host } = call.update(p, live.call, video);
+  if (f === 'h') sendCamera(p.call || newCallCfg(), host, video);
 }
 const report = (on, off = []) => post('/api/presence', { on, off }).catch(() => {});
 addEventListener('message', e => {

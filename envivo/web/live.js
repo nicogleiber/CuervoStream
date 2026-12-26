@@ -3,6 +3,12 @@ const LIVE_SHOW = [['logos', 'Logos'], ['badge', 'Cartel EN VIVO'], ['clock', 'R
 const LIVE_LAYOUTS = [['off', 'Sin invitados'], ['iguales', 'Partes iguales'], ['grande', 'Uno grande'], ['pip', 'Cuadro en cuadro']];
 const sendLive = body => fetch('/api/live', { method: 'POST', body: JSON.stringify(body) });
 const pending = new Map(); // textos escritos que todavía no se mandaron
+const clip = { link: '', loop: false, mute: false, hideThird: true, error: '' }; // lo elegido para el próximo video
+let tickerTimer = null, tickerDraft = null;
+function sendTicker(text) {
+  tickerDraft = text; clearTimeout(tickerTimer);
+  tickerTimer = setTimeout(() => sendLive({ action: 'ticker-text', text }).then(() => { if (tickerDraft === text) tickerDraft = null; }).catch(() => {}), 700);
+}
 
 function sendText(id, line, text) {
   const key = id + ':' + line;
@@ -14,12 +20,42 @@ function sendText(id, line, text) {
 function liveControls(root, p, live, { texts = true } = {}) {
   // Redibujar no tiene que sacarte el cursor mientras escribís.
   const act = document.activeElement, key = root.contains(act) ? act.dataset.key : null;
-  const at = key && act.type === 'text' ? [act.value, act.selectionStart, act.selectionEnd] : null;
+  const at = key && (act.type === 'text' || act.type === 'textarea') ? [act.value, act.selectionStart, act.selectionEnd] : null;
   root.textContent = ''; root.classList.add('lv');
   const make = (tag, text, cls, parent) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; parent.append(e); return e; };
   const button = (parent, key, text, cls, fn) => { const b = make('button', text, cls, parent); b.type = 'button'; b.dataset.key = key; b.onclick = fn; return b; };
   const toggle = (parent, key, name, on, fn) => { const b = button(parent, key, name + (on ? ' · AL AIRE' : ''), on ? 'on' : '', fn); b.setAttribute('aria-pressed', !!on); return b; };
   const section = title => { const s = make('section', '', '', root); make('h3', title, '', s); return s; };
+
+  const g = make('div', '', 'lv-grid', section('En pantalla'));
+  for (const [k, name] of LIVE_SHOW) toggle(g, k, name, live[k], () => sendLive({ action: k }));
+
+  const tick = make('textarea', '', '', g.parentElement);
+  tick.rows = 3; tick.maxLength = 2000; tick.dataset.key = 'tickertext'; tick.placeholder = 'Un titular por línea';
+  tick.setAttribute('aria-label', 'Texto de la cinta');
+  tick.value = tickerDraft ?? p.extras?.ticker?.text ?? '';
+  tick.oninput = () => sendTicker(tick.value);
+
+  const v = section('Video'), on = live.video?.on;
+  const link = make('input', '', '', v); link.type = 'text'; link.dataset.key = 'link'; link.value = clip.link;
+  link.placeholder = 'Enlace de Short, TikTok o Reel'; link.setAttribute('aria-label', 'Enlace del video');
+  link.oninput = () => { clip.link = link.value; };
+  for (const [k, name] of [['loop', 'Repetir hasta que lo saque'], ['hideThird', 'Sacar el zócalo mientras está'], ['mute', 'Sin sonido']]) {
+    const l = make('label', '', 'lv-check', v), box = make('input', '', '', l); make('span', name, '', l);
+    box.type = 'checkbox'; box.checked = clip[k]; box.dataset.key = 'c' + k; box.onchange = () => { clip[k] = box.checked; };
+  }
+  const err = make('p', clip.error, 'lv-error', v); err.setAttribute('role', 'alert');
+  const row = make('div', '', 'lv-grid', v);
+  button(row, 'vgo', on ? 'Cambiar video' : 'Sacar al aire', '', async () => {
+    const r = await sendLive({ action: 'video', text: clip.link, loop: clip.loop, mute: clip.mute, hideThird: clip.hideThird }).catch(() => null);
+    clip.error = !r ? 'No hay conexión con CuervoStream.' : r.ok ? '' : (await r.text()).trim();
+    err.textContent = clip.error;
+  });
+  if (on) {
+    button(row, 'voff', 'Quitar video · AL AIRE', 'on', () => sendLive({ action: 'video-off' }));
+    button(row, 'vplay', 'Play', '', () => sendLive({ action: 'video-play' }));
+    if (live.video.kind === 'instagram') make('small', 'Instagram no arranca solo ni avisa cuando termina: tocá Play y quitalo vos.', '', v);
+  }
 
   const z = section('Zócalos');
   p.thirds.forEach((t, n) => {
@@ -35,9 +71,6 @@ function liveControls(root, p, live, { texts = true } = {}) {
       input.onkeydown = e => { if (e.key === 'Enter') input.blur(); };
     });
   });
-
-  const g = make('div', '', 'lv-grid', section('En pantalla'));
-  for (const [k, name] of LIVE_SHOW) toggle(g, k, name, live[k], () => sendLive({ action: k }));
 
   const cfg = p.call, c = live.call;
   if (cfg?.enabled && c) {

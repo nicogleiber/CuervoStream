@@ -72,26 +72,34 @@ function makeCall(stage, f, opts) {
   let cfgKey = '';
   const tile = id => tiles[id] ||= (() => { const t = el('div', 'tile', root); t.style.opacity = 0; return t; })();
   let latest = null;
-  function update(profile, c) {
+  function update(profile, c, video = false) {
+    // Con un video al aire: vos a la izquierda; sin invitados el video va a la derecha, con invitados al medio.
+    const solo = video ? { x: 0, y: 0, w: 1312, h: 1080, z: 1 } : null;
     latest = c;
     const cfg = profile.call;
-    if (!cfg || !cfg.enabled || (f === 'v' && !cfg.vertical)) { root.style.display = 'none'; if (opts.live) Object.keys(tiles).forEach(k => { tiles[k].remove(); delete tiles[k]; }); return { host: null }; }
+    if (!cfg || !cfg.enabled || (f === 'v' && !cfg.vertical)) { root.style.display = 'none'; if (opts.live) Object.keys(tiles).forEach(k => { tiles[k].remove(); delete tiles[k]; }); return { host: solo }; }
     root.style.display = '';
     const key = cfg.room + cfg.password;
     if (key !== cfgKey) { cfgKey = key; Object.keys(tiles).forEach(k => { tiles[k].remove(); delete tiles[k]; }); }
     const people = participants(cfg, c, !opts.live);
-    const kind = people.length ? c.layout : 'off';
-    const pos = layoutTiles(kind, people.map(p => p.id), c.featured, f, c.frame ? cfg.gap : (c.layout === 'iguales' || c.layout === 'grande' ? 4 : 0));
+    const kind = !people.length ? 'off' : video ? 'video' : c.layout;
+    let pos = layoutTiles(kind, people.map(p => p.id), c.featured, f, c.frame ? cfg.gap : (c.layout === 'iguales' || c.layout === 'grande' ? 4 : 0));
+    if (video) {
+      pos = { host: kind === 'off' ? solo : { x: 0, y: 0, w: 656, h: 1080, z: 1 } };
+      const others = people.slice(1), h = 1080 / (others.length || 1);
+      others.forEach((p, i) => pos[p.id] = { x: 1264, y: Math.round(i * h), w: 656, h: Math.round(h), z: 1 });
+    }
     // En los cuadros el redondeo se limita para que no queden óvalos.
     const raw = cfg.shape || generalShape;
-    const shape = raw && { kind: raw.kind, r: raw.r.map(n => Math.min(+n || 0, 80)) };
+    const shape = !video && raw && { kind: raw.kind, r: raw.r.map(n => Math.min(+n || 0, 80)) };
     // Tu cámara es la que ya está en OBS: se ve por un agujero del fondo. Nunca se carga desde VDO.Ninja.
     const hole = pos.host || null; // en vertical la cámara la acomodás vos
     const W = f === 'v' ? 1080 : 1920, H = f === 'v' ? 1920 : 1080, whole = `M0 0H${W}V${H}H0Z`;
     const covers = kind !== 'off' && (c.frame || c.layout !== 'pip');
     bg.style.display = covers ? '' : 'none';
     bg.style.background = c.frame ? cfg.bg : '#000';
-    bg.style.clipPath = hole ? `path(evenodd, "${whole}${outline(hole, shape)}")` : 'none';
+    const holes = (hole ? outline(hole, shape) : '') + (video ? outline({ x: 656, y: 0, w: 608, h: 1080 }, null) : '');
+    bg.style.clipPath = holes ? `path(evenodd, "${whole}${holes}")` : 'none';
     const all = [{ id: 'host' }, ...SLOTS.map((id, i) => ({ id, sid: cfg.guests[i].sid }))];
     for (const p of all) {
       const isHost = p.id === 'host';
@@ -148,8 +156,8 @@ function makeCall(stage, f, opts) {
 /* ---------- Tu cámara dentro de OBS ---------- */
 // Le dice a CuervoStream en qué cuadro va la cámara; sin cuadro, vuelve a como estaba.
 let cameraSent = '';
-function sendCamera(cfg, rect) {
-  const body = JSON.stringify({ source: cfg.obs.source, rect: cfg.enabled && rect ? { x: rect.x, y: rect.y, w: rect.w, h: rect.h } : null });
+function sendCamera(cfg, rect, video = false) {
+  const body = JSON.stringify({ source: cfg.obs.source, video, rect: (cfg.enabled || video) && rect ? { x: rect.x, y: rect.y, w: rect.w, h: rect.h } : null });
   if (body === cameraSent) return;
   cameraSent = body;
   fetch('/api/camera', { method: 'POST', body }).catch(() => { cameraSent = ''; });

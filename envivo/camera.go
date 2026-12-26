@@ -40,7 +40,7 @@ func cameraList() []string {
 	return out
 }
 
-func writeCamera(source string, r *rect) error {
+func writeCamera(source string, r *rect, video ...bool) error {
 	if list := cameraList(); source == "" && len(list) > 0 {
 		source = list[0] // sin elegir: la primera, que es la cámara principal
 	}
@@ -48,6 +48,7 @@ func writeCamera(source string, r *rect) error {
 	if r != nil {
 		want["x"], want["y"], want["w"], want["h"] = r.X, r.Y, r.W, r.H
 	}
+	want["video"] = len(video) > 0 && video[0]
 	return writeJSON("camara.json", want)
 }
 
@@ -105,12 +106,13 @@ func camera(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Source string
 		Rect   *rect
+		Video  bool
 	}
 	if r.Method != "POST" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in) != nil {
 		http.Error(w, "pedido inválido", 400)
 		return
 	}
-	if err := writeCamera(in.Source, in.Rect); err != nil {
+	if err := writeCamera(in.Source, in.Rect, in.Video); err != nil {
 		http.Error(w, err.Error(), 500)
 	}
 }
