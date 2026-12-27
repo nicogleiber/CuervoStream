@@ -457,6 +457,105 @@ static void GraphicsAbove(obs_scene_t *scene, obs_sceneitem_t *camera)
 		obs_sceneitem_set_order(graphics, OBS_ORDER_MOVE_TOP);
 }
 
+/* La cámara se desliza hasta su lugar, al mismo ritmo que los cuadros y el video (600 ms). */
+struct Box {
+	float x, y, w, h;
+};
+static struct {
+	bool on = false, restore = false;
+	std::string scene, source;
+	Box from = {}, to = {};
+	uint64_t start = 0;
+} slide;
+
+static Box BoxOf(obs_sceneitem_t *item)
+{
+	obs_transform_info t;
+	obs_sceneitem_crop crop;
+	obs_sceneitem_get_info2(item, &t);
+	obs_sceneitem_get_crop(item, &crop);
+	obs_source_t *s = obs_sceneitem_get_source(item);
+	Box b = {t.pos.x, t.pos.y, t.bounds.x, t.bounds.y};
+	if (t.bounds_type == OBS_BOUNDS_NONE) {
+		b.w = (float(obs_source_get_width(s)) - crop.left - crop.right) * t.scale.x;
+		b.h = (float(obs_source_get_height(s)) - crop.top - crop.bottom) * t.scale.y;
+	}
+	if (!(t.alignment & OBS_ALIGN_LEFT))
+		b.x -= (t.alignment & OBS_ALIGN_RIGHT) ? b.w : b.w / 2;
+	if (!(t.alignment & OBS_ALIGN_TOP))
+		b.y -= (t.alignment & OBS_ALIGN_BOTTOM) ? b.h : b.h / 2;
+	return b;
+}
+
+static Box SavedBox(obs_data_t *d, obs_sceneitem_t *item)
+{
+	vec2 pos, scale, bounds;
+	obs_data_get_vec2(d, "pos", &pos);
+	obs_data_get_vec2(d, "scale", &scale);
+	obs_data_get_vec2(d, "bounds", &bounds);
+	const uint32_t align = uint32_t(obs_data_get_int(d, "alignment"));
+	obs_source_t *s = obs_sceneitem_get_source(item);
+	Box b = {pos.x, pos.y, bounds.x, bounds.y};
+	if (obs_data_get_int(d, "bounds_type") == OBS_BOUNDS_NONE) {
+		b.w = float(obs_source_get_width(s) - obs_data_get_int(d, "left") - obs_data_get_int(d, "right")) * scale.x;
+		b.h = float(obs_source_get_height(s) - obs_data_get_int(d, "top") - obs_data_get_int(d, "bottom")) * scale.y;
+	}
+	if (!(align & OBS_ALIGN_LEFT))
+		b.x -= (align & OBS_ALIGN_RIGHT) ? b.w : b.w / 2;
+	if (!(align & OBS_ALIGN_TOP))
+		b.y -= (align & OBS_ALIGN_BOTTOM) ? b.h : b.h / 2;
+	return b;
+}
+
+static void Place(obs_sceneitem_t *item, const Box &b)
+{
+	obs_transform_info t = {};
+	vec2_set(&t.pos, b.x, b.y);
+	vec2_set(&t.scale, 1.0f, 1.0f);
+	vec2_set(&t.bounds, b.w, b.h);
+	t.alignment = OBS_ALIGN_LEFT | OBS_ALIGN_TOP;
+	t.bounds_type = OBS_BOUNDS_SCALE_OUTER; // llena el cuadro sin deformar
+	t.bounds_alignment = OBS_ALIGN_CENTER;  // centrada
+	t.crop_to_bounds = true;
+	obs_sceneitem_crop crop = {};
+	obs_sceneitem_set_crop(item, &crop);
+	obs_sceneitem_set_info2(item, &t);
+}
+
+static void StepSlide()
+{
+	if (!slide.on)
+		return;
+	float t = float(os_gettime_ns() - slide.start) / 600000000.0f;
+	t = t > 1.0f ? 1.0f : t;
+	const float u = -2.0f * t + 2.0f;
+	const float e = t < 0.5f ? 4.0f * t * t * t : 1.0f - u * u * u / 2.0f; // arranca y frena suave
+	obs_sceneitem_t *item = FindItem(slide.scene.c_str(), slide.source.c_str());
+	if (item) {
+		const Box &a = slide.from, &z = slide.to;
+		Place(item, {a.x + (z.x - a.x) * e, a.y + (z.y - a.y) * e, a.w + (z.w - a.w) * e,
+			     a.h + (z.h - a.h) * e});
+	}
+	if (t < 1.0f && item)
+		return;
+	slide.on = false;
+	if (slide.restore) { // llegó: se repone exactamente como estaba
+		obs_data_t *saved = obs_data_create_from_json_file(DataFile("camara_original.json").c_str());
+		if (saved)
+			Restore(saved);
+		obs_data_release(saved);
+	}
+}
+
+static void StartSlide(obs_sceneitem_t *item, const std::string &scene, const std::string &source, Box to,
+		       bool restore, bool instant)
+{
+	slide = {true, restore, scene, source, BoxOf(item), to, os_gettime_ns()};
+	if (instant)
+		slide.start -= 600000000ULL;
+	StepSlide();
+}
+
 static void MoveCamera()
 {
 	static std::string last;
@@ -471,9 +570,12 @@ static void MoveCamera()
 	const std::string key = scene + (shown ? "\n" : " oculta\n") + (want ? obs_data_get_json(want) : "");
 
 	if (key != last) {
+		const bool first = last.empty(); // al abrir el programa se acomoda sin animación
 		obs_data_t *saved = obs_data_create_from_json_file(DataFile("camara_original.json").c_str());
-		if (saved && (!active || scene != obs_data_get_string(saved, "scene") ||
-			      source != obs_data_get_string(saved, "source"))) {
+		// Otra escena, otra cámara o capa oculta: se repone de una.
+		if (saved && (!shown || scene != obs_data_get_string(saved, "scene") ||
+			      (active && source != obs_data_get_string(saved, "source")))) {
+			slide.on = false;
 			Restore(saved);
 			obs_data_release(saved);
 			saved = nullptr;
@@ -485,24 +587,23 @@ static void MoveCamera()
 			if (!saved)
 				SaveOriginal(item, scene.c_str(), source.c_str());
 			const float kx = video.base_width / 1920.0f, ky = video.base_height / 1080.0f;
-			obs_transform_info t = {};
-			vec2_set(&t.pos, float(obs_data_get_int(want, "x")) * kx, float(obs_data_get_int(want, "y")) * ky);
-			vec2_set(&t.scale, 1.0f, 1.0f);
-			vec2_set(&t.bounds, float(obs_data_get_int(want, "w")) * kx,
-				 float(obs_data_get_int(want, "h")) * ky);
-			t.alignment = OBS_ALIGN_LEFT | OBS_ALIGN_TOP;
-			t.bounds_type = OBS_BOUNDS_SCALE_OUTER; // llena el cuadro sin deformar
-			t.bounds_alignment = OBS_ALIGN_CENTER;  // centrada
-			t.crop_to_bounds = true;
-			obs_sceneitem_crop crop = {};
-			obs_sceneitem_set_crop(item, &crop);
-			obs_sceneitem_set_info2(item, &t);
+			const Box to = {float(obs_data_get_int(want, "x")) * kx, float(obs_data_get_int(want, "y")) * ky,
+					float(obs_data_get_int(want, "w")) * kx, float(obs_data_get_int(want, "h")) * ky};
 			GraphicsAbove(obs_scene_from_source(current), item);
+			StartSlide(item, scene, source, to, false, first);
+		} else if (!active && saved) { // vuelve a su lugar deslizándose
+			const char *name = obs_data_get_string(saved, "source");
+			obs_sceneitem_t *back = FindItem(scene.c_str(), name);
+			if (back)
+				StartSlide(back, scene, name, SavedBox(saved, back), true, first);
+			else
+				Restore(saved);
 		}
 		if (!active || item)
 			last = key; // si la cámara no está en esta escena, se vuelve a intentar
 		obs_data_release(saved);
 	}
+	StepSlide();
 
 	obs_data_release(want);
 	obs_source_release(current);
@@ -551,9 +652,12 @@ static void WatchCamera()
 		WatchClick();
 		if (ticks++ % 10 == 0)
 			ListDevices();
-		MoveCamera();
 	});
 	timer->start(200);
+	// La cámara va aparte, al ritmo de la imagen, para que el movimiento sea fluido.
+	QTimer *mover = new QTimer(timer);
+	QObject::connect(mover, &QTimer::timeout, MoveCamera);
+	mover->start(33);
 }
 
 static void AddPanel(bool firstRun)

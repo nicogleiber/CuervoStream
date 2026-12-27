@@ -8,13 +8,10 @@ let box = null, boxKey = '', shown = null, logoKey = '', logosOn = null, clearLo
 let last = null;
 const call = makeCall(stage, f, { live: true });
 const connected = new Set();
-let cameraTimer = 0;
 function drawCall({ p, live }) {
   const video = f === 'h' && live.video?.on ? live.video.layout || 'lado' : '';
   const { host } = call.update(p, live.call, video, !!live.video?.frame);
-  // La cámara se mueve cuando el velo ya la está tapando.
-  clearTimeout(cameraTimer);
-  if (f === 'h') cameraTimer = setTimeout(() => sendCamera(p.call || newCallCfg(), host, !!video), 140);
+  if (f === 'h') sendCamera(p.call || newCallCfg(), host, !!video);
 }
 const report = (on, off = []) => post('/api/presence', { on, off }).catch(() => {});
 addEventListener('message', e => {

@@ -33,6 +33,7 @@ function fit(box, kind) {
     ? { width: w * 64 / 45 + 'px', height: h + 400 + 'px', left: -(w * 64 / 45 - w) / 2 + 'px', top: '-54px' }
     : { width: '100%', height: '100%', left: 0, top: 0 });
 }
+const SLIDE = { duration: 600, easing: 'cubic-bezier(.65,0,.35,1)' };
 new EventSource('/events').onmessage = e => {
   const { state, live } = JSON.parse(e.data), v = live.video || {};
   const guests = Object.keys(live.call?.on || {}).some(id => live.call.on[id] && live.call.present[id]);
@@ -42,7 +43,7 @@ new EventSource('/events').onmessage = e => {
   if (v.frame && v.layout !== 'chico') at = inset(at, gap);
   if (!v.on && video) { // sale achicándose apenas
     video = null;
-    const leaving = box.animate([{ opacity: 1, scale: 1 }, { opacity: 0, scale: .95 }], { duration: 250, fill: 'forwards' });
+    const leaving = box.animate([{ translate: '0 0' }, { translate: (1920 - box.offsetLeft) + 'px 0' }], { ...SLIDE, fill: 'forwards' });
     leaving.finished.then(() => { if (!video) { box.hidden = true; crop.textContent = ''; frame = null; seq = 0; } leaving.cancel(); }, () => {});
     return;
   }
@@ -52,7 +53,9 @@ new EventSource('/events').onmessage = e => {
   if (!video) { crop.textContent = ''; frame = null; seq = 0; return; }
   if (v.seq === seq) return fit(at, v.kind);
   seq = v.seq;
-  box.animate([{ opacity: 0, scale: .95, translate: '0 30px' }, { opacity: 1, scale: 1, translate: '0 0' }], { duration: 550, delay: 150, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
+  // Entra desde la derecha, empujando a la cámara. Sin transición: ya está en su lugar.
+  box.style.transition = 'none'; void box.offsetWidth; box.style.transition = '';
+  box.animate([{ translate: (1920 - at.x) + 'px 0' }, { translate: '0 0' }], SLIDE);
   crop.textContent = '';
   frame = document.createElement('iframe');
   frame.allow = 'autoplay; encrypted-media';

@@ -97,11 +97,10 @@ function outline(r, s) {
 // opts.live: con video real (salida de OBS). Sin eso son cuadros de muestra (vista previa).
 function makeCall(stage, f, opts) {
   const root = el('div', 'call'); root.style.isolation = 'isolate';
-  // Un velo corto al cambiar la disposición: tapa el salto de la cámara y suaviza el cambio.
-  const veil = el('div', 'veil');
-  stage.prepend(root, veil);
-  let shownKey = null;
-  const bg = el('div', 'bg', root), tiles = {}, extras = el('div', 'call', root);
+  stage.prepend(root);
+  // Al cambiar la disposición los huecos y marcos se deslizan junto con la cámara y el video.
+  let shownKey = null, from = null, to = null, now = null, start = 0, frameId = 0;
+  const bg = el('canvas', 'bg', root), tiles = {}, extras = el('div', 'call', root);
   extras.style.zIndex = 3;
   let cfgKey = '';
   const tile = id => tiles[id] ||= (() => { const t = el('div', 'tile', root); t.style.opacity = 0; return t; })();
@@ -113,17 +112,11 @@ function makeCall(stage, f, opts) {
     if (!enabled && opts.live) { Object.keys(tiles).forEach(k => { tiles[k].remove(); delete tiles[k]; }); cfgKey = ''; }
     const cfg = conf || newCallCfg();
     const people = enabled ? participants(cfg, c, !opts.live) : [];
-    const now = JSON.stringify([video, videoFrame, people.map(p => p.id), people.length && [c.layout, c.featured, c.frame]]);
-    if (opts.live && shownKey !== null && now !== shownKey) {
-      veil.style.background = (video ? videoFrame : c.frame) ? cfg.bg : '#000';
-      veil.getAnimations().forEach(a => a.cancel());
-      veil.animate([{ opacity: 0 }, { opacity: .92, offset: .18 }, { opacity: .92, offset: .42 }, { opacity: 0 }], { duration: 750, easing: 'ease-in-out' });
-    }
-    shownKey = now;
-    if (!enabled && !video) { root.style.display = 'none'; return { host: null }; }
-    root.style.display = '';
+    const key2 = JSON.stringify([video, videoFrame, enabled, people.map(p => p.id), people.length && [c.layout, c.featured, c.frame]]);
+    const moving = opts.live && shownKey !== null && key2 !== shownKey;
+    shownKey = key2;
     const key = cfg.room + cfg.password;
-    if (key !== cfgKey) { cfgKey = key; Object.keys(tiles).forEach(k => { tiles[k].remove(); delete tiles[k]; }); }
+    if (enabled && key !== cfgKey) { cfgKey = key; Object.keys(tiles).forEach(k => { tiles[k].remove(); delete tiles[k]; }); }
     const kind = video ? 'video' : !people.length ? 'off' : c.layout;
     let pos = layoutTiles(kind, people.map(p => p.id), c.featured, f, c.frame ? cfg.gap : (c.layout === 'iguales' || c.layout === 'grande' ? 4 : 0));
     let clip = null;
@@ -146,10 +139,7 @@ function makeCall(stage, f, opts) {
     const W = f === 'v' ? 1080 : 1920, H = f === 'v' ? 1920 : 1080, whole = `M0 0H${W}V${H}H0Z`;
     // En "video en cuadro" y solo, tu cámara ocupa todo: no va ningún fondo encima del video.
     const covers = video ? !(video === 'chico' && !people.length) : kind !== 'off' && (c.frame || c.layout !== 'pip');
-    bg.style.display = covers ? '' : 'none';
-    bg.style.background = framed ? cfg.bg : '#000';
-    const holes = (hole ? outline(hole, shape) : '') + (clip ? outline(clip, null) : '');
-    bg.style.clipPath = holes ? `path(evenodd, "${whole}${holes}")` : 'none';
+    const borders = {};
     const all = [{ id: 'host' }, ...SLOTS.map((id, i) => ({ id, sid: cfg.guests[i].sid }))];
     for (const p of enabled ? all : []) {
       const isHost = p.id === 'host';
@@ -177,26 +167,65 @@ function makeCall(stage, f, opts) {
         if (cut.length) t.style.clipPath = `path(evenodd, "M0 0H${r.w}V${r.h}H0Z${cut.join('')}")`;
       } else Object.assign(t.style, { opacity: 0, zIndex: 0 });
     }
-    extras.textContent = '';
-    const border = (r, round) => {
-      if (!framed || !(cfg.borderW > 0)) return;
-      const s = el('div', 'frame', extras), w = cfg.borderW;
-      const outer = { x: 0, y: 0, w: r.w, h: r.h }, inner = { x: w, y: w, w: r.w - 2 * w, h: r.h - 2 * w };
-      Object.assign(s.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px', background: cfg.border, clipPath: `path(evenodd, "${outline(outer, round)}${outline(inner, round)}")` });
-    };
-    if (video) { if (pos.host && !(video === 'chico' && !people.length)) border(pos.host, shape); border(clip, null); }
+    const wanted = framed && cfg.borderW > 0;
+    if (wanted && video && pos.host && !(video === 'chico' && !people.length)) borders.host = { ...pos.host, round: shape };
+    if (wanted && clip) borders.video = { ...clip, round: null };
+    const names = [];
     for (const p of people) {
       const r = pos[p.id]; if (!r) continue;
-      if (!(video && p.id === 'host')) border(r, shape);
-      if (c.names) {
-        const n = el('div', 'gname', extras); n.textContent = p.name;
-        const a = area(f);
-        Object.assign(n.style, { left: Math.max(r.x + 18, a.x) + 'px', top: Math.min(r.y + r.h - 16, (f === 'v' ? 1920 : 1080) - a.bottom) + 'px', background: cfg.nameBg, color: cfg.nameFg });
-        if (cfg.nameFont) n.style.fontFamily = `"${cfg.nameFont}", Arial, sans-serif`;
-        applyShape(n, cfg.shape);
-      }
+      if (wanted && !(video && p.id === 'host')) borders[p.id] = { ...r, round: shape };
+      if (c.names) names.push({ id: p.id, name: p.name, r });
     }
+    const target = { host: hole || { x: 0, y: 0, w: W, h: H }, clip, covers, borders, names, color: framed ? cfg.bg : '#000', cfg, shape, W, H };
+    if (moving && now) {
+      from = now; start = performance.now();
+      // El video entra y sale por la derecha, empujando a la cámara.
+      const out = r => ({ ...r, x: W });
+      if (clip && !from.clip) from = { ...from, clip: out(clip), covers: true, borders: { ...from.borders, ...(borders.video && { video: out(borders.video) }) } };
+      if (!clip && from.clip) { target.leaving = out(from.clip); }
+    }
+    to = target;
+    cancelAnimationFrame(frameId);
+    step();
     return { host: hole };
+  }
+  const lerp = (a, b, e) => !a ? b : { ...b, x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e, w: a.w + (b.w - a.w) * e, h: a.h + (b.h - a.h) * e };
+  // Mismo ritmo que la cámara en CuervoStream y que el video: 600 ms, arranca y frena suave.
+  function step() {
+    const t = from ? Math.min(1, (performance.now() - start) / 600) : 1;
+    const e = t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+    const clip = t < 1 ? (to.clip ? lerp(from.clip, to.clip, e) : to.leaving && lerp(from.clip, to.leaving, e)) : to.clip;
+    const borders = {};
+    for (const id in to.borders) borders[id] = t < 1 ? lerp(from.borders[id], to.borders[id], e) : to.borders[id];
+    now = { ...to, host: t < 1 ? lerp(from.host, to.host, e) : to.host, clip, borders, covers: to.covers || (t < 1 && from.covers) };
+    paint(now);
+    if (t < 1) frameId = requestAnimationFrame(step); else from = null;
+  }
+  // El fondo es un lienzo: así los huecos pueden cruzarse mientras se mueven.
+  function paint(s) {
+    bg.style.display = s.covers ? '' : 'none';
+    if (s.covers) {
+      if (bg.width !== s.W || bg.height !== s.H) { bg.width = s.W; bg.height = s.H; }
+      const g = bg.getContext('2d');
+      g.globalCompositeOperation = 'source-over'; g.fillStyle = s.color; g.fillRect(0, 0, s.W, s.H);
+      g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000';
+      if (s.host) g.fill(new Path2D(outline(s.host, s.shape)));
+      if (s.clip) g.fill(new Path2D(outline(s.clip, null)));
+    }
+    extras.textContent = '';
+    const w = s.cfg.borderW;
+    for (const r of Object.values(s.borders)) {
+      const f2 = el('div', 'frame', extras);
+      const outer = { x: 0, y: 0, w: r.w, h: r.h }, inner = { x: w, y: w, w: r.w - 2 * w, h: r.h - 2 * w };
+      Object.assign(f2.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px', background: s.cfg.border, clipPath: `path(evenodd, "${outline(outer, r.round)}${outline(inner, r.round)}")` });
+    }
+    for (const person of s.names) {
+      const n = el('div', 'gname', extras); n.textContent = person.name;
+      const a = area(f), r = person.r;
+      Object.assign(n.style, { left: Math.max(r.x + 18, a.x) + 'px', top: Math.min(r.y + r.h - 16, s.H - a.bottom) + 'px', background: s.cfg.nameBg, color: s.cfg.nameFg });
+      if (s.cfg.nameFont) n.style.fontFamily = `"${s.cfg.nameFont}", Arial, sans-serif`;
+      applyShape(n, s.cfg.shape);
+    }
   }
   function volume(fr, c) {
     const id = fr.dataset.slot;
