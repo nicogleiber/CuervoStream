@@ -4,7 +4,7 @@ const LIVE_LAYOUTS = [['off', 'Sin invitados'], ['iguales', 'Partes iguales'], [
 const sendLive = body => fetch('/api/live', { method: 'POST', body: JSON.stringify(body) });
 const pending = new Map(); // textos escritos que todavía no se mandaron
 const clip = { link: '', loop: false, mute: false, hideThird: true, error: '' }; // lo elegido para el próximo video
-let tickerTimer = null, tickerDraft = null;
+let tickerTimer = null, tickerDraft = null, editThird = null;
 function sendTicker(text) {
   tickerDraft = text; clearTimeout(tickerTimer);
   tickerTimer = setTimeout(() => sendLive({ action: 'ticker-text', text }).then(() => { if (tickerDraft === text) tickerDraft = null; }).catch(() => {}), 700);
@@ -50,6 +50,8 @@ function liveControls(root, p, live, { texts = true } = {}) {
     box.type = 'checkbox'; box.checked = clip[k]; box.dataset.key = 'c' + k; box.onchange = () => { clip[k] = box.checked; };
   }
   const err = make('p', clip.error, 'lv-error', v); err.setAttribute('role', 'alert');
+  const vf = !!live.video?.frame;
+  button(make('div', '', 'lv-grid', v), 'vframe', 'Fondo y marcos', vf ? 'sel' : '', () => sendLive({ action: 'video-frame' })).setAttribute('aria-pressed', vf);
   const row = make('div', '', 'lv-grid', v);
   button(row, 'vgo', on ? 'Cambiar video' : 'Sacar al aire', '', async () => {
     const r = await sendLive({ action: 'video', text: clip.link, loop: clip.loop, mute: clip.mute, hideThird: clip.hideThird }).catch(() => null);
@@ -62,11 +64,18 @@ function liveControls(root, p, live, { texts = true } = {}) {
     if (live.video.kind === 'instagram') make('small', 'Instagram no avisa cuando termina ni deja quitar el sonido: sacalo vos. Si no arrancó, tocá Play.', '', v);
   }
 
-  const z = section('Zócalos');
-  p.thirds.forEach((t, n) => {
-    const on = live.onAir === t.id, card = make('div', '', 'lv-card' + (on ? ' air' : ''), z);
-    toggle(card, 't' + t.id, (on ? 'Ocultar ' : 'Mostrar ') + t.name, on, () => sendLive({ action: 'toggle', id: t.id }));
-    if (texts) t.lines.forEach((line, i) => {
+  // Un botón por zócalo con su nombre; debajo, los textos del que está al aire o del último que tocaste.
+  const z = section('Zócalos'), names = make('div', '', 'lv-grid', z);
+  for (const t of p.thirds) {
+    const on = live.onAir === t.id;
+    toggle(names, 't' + t.id, t.name || 'Sin nombre', on, () => { editThird = t.id; sendLive({ action: 'toggle', id: t.id }); });
+  }
+  const t = p.thirds.find(x => x.id === live.onAir) || p.thirds.find(x => x.id === editThird) || p.thirds[0];
+  if (texts && t) {
+    const card = make('div', '', 'lv-card' + (live.onAir === t.id ? ' air' : ''), z);
+    card.style.marginTop = '8px';
+    make('strong', 'Textos de ' + (t.name || 'este zócalo'), '', card);
+    t.lines.forEach((line, i) => {
       const input = make('input', '', '', card), k = t.id + ':' + i;
       input.type = 'text'; input.maxLength = 200; input.dataset.key = k;
       input.value = pending.get(k)?.text ?? line.text;
@@ -75,7 +84,7 @@ function liveControls(root, p, live, { texts = true } = {}) {
       input.onchange = () => { const w = pending.get(k); if (w) { clearTimeout(w.timer); w.send(); } };
       input.onkeydown = e => { if (e.key === 'Enter') input.blur(); };
     });
-  });
+  }
 
   const cfg = p.call, c = live.call;
   if (cfg?.enabled && c) {

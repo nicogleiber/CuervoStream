@@ -80,6 +80,12 @@ function videoTiles(layout, ids) {
   return out;
 }
 
+// Con fondo y marcos los cuadros se separan entre sí y de los bordes.
+const inset = (r, g) => {
+  const left = r.x > 0 ? g / 2 : g, top = r.y > 0 ? g / 2 : g;
+  return { ...r, x: r.x + left, y: r.y + top, w: r.w - left - (r.x + r.w < 1920 ? g / 2 : g), h: r.h - top - (r.y + r.h < 1080 ? g / 2 : g) };
+};
+
 // Contorno de un cuadro, para agujerear el fondo donde va tu cámara.
 function outline(r, s) {
   const [a, b, c, d] = (s ? s.r : [0, 0, 0, 0]).map(n => Math.min(+n || 0, r.w / 2, r.h / 2));
@@ -90,39 +96,62 @@ function outline(r, s) {
 
 // opts.live: con video real (salida de OBS). Sin eso son cuadros de muestra (vista previa).
 function makeCall(stage, f, opts) {
-  const root = el('div', 'call'); stage.prepend(root);
+  const root = el('div', 'call'); root.style.isolation = 'isolate';
+  // Un velo corto al cambiar la disposición: tapa el salto de la cámara y suaviza el cambio.
+  const veil = el('div', 'veil');
+  stage.prepend(root, veil);
+  let shownKey = null;
   const bg = el('div', 'bg', root), tiles = {}, extras = el('div', 'call', root);
   extras.style.zIndex = 3;
   let cfgKey = '';
   const tile = id => tiles[id] ||= (() => { const t = el('div', 'tile', root); t.style.opacity = 0; return t; })();
   let latest = null;
-  function update(profile, c, video = false) {
+  function update(profile, c, video = false, videoFrame = false) {
     // "video" es la disposición elegida cuando hay un video al aire.
-    const solo = video ? videoTiles(video, ['host']).host : null;
     latest = c;
-    const cfg = profile.call;
-    if (!cfg || !cfg.enabled || (f === 'v' && !cfg.vertical)) { root.style.display = 'none'; if (opts.live) Object.keys(tiles).forEach(k => { tiles[k].remove(); delete tiles[k]; }); return { host: solo }; }
+    const conf = profile.call, enabled = !!conf?.enabled && !(f === 'v' && !conf.vertical);
+    if (!enabled && opts.live) { Object.keys(tiles).forEach(k => { tiles[k].remove(); delete tiles[k]; }); cfgKey = ''; }
+    const cfg = conf || newCallCfg();
+    const people = enabled ? participants(cfg, c, !opts.live) : [];
+    const now = JSON.stringify([video, videoFrame, people.map(p => p.id), people.length && [c.layout, c.featured, c.frame]]);
+    if (opts.live && shownKey !== null && now !== shownKey) {
+      veil.style.background = (video ? videoFrame : c.frame) ? cfg.bg : '#000';
+      veil.getAnimations().forEach(a => a.cancel());
+      veil.animate([{ opacity: 0 }, { opacity: .92, offset: .18 }, { opacity: .92, offset: .42 }, { opacity: 0 }], { duration: 750, easing: 'ease-in-out' });
+    }
+    shownKey = now;
+    if (!enabled && !video) { root.style.display = 'none'; return { host: null }; }
     root.style.display = '';
     const key = cfg.room + cfg.password;
     if (key !== cfgKey) { cfgKey = key; Object.keys(tiles).forEach(k => { tiles[k].remove(); delete tiles[k]; }); }
-    const people = participants(cfg, c, !opts.live);
-    const kind = !people.length ? 'off' : video ? 'video' : c.layout;
+    const kind = video ? 'video' : !people.length ? 'off' : c.layout;
     let pos = layoutTiles(kind, people.map(p => p.id), c.featured, f, c.frame ? cfg.gap : (c.layout === 'iguales' || c.layout === 'grande' ? 4 : 0));
-    if (video) pos = videoTiles(video, people.length ? people.map(p => p.id) : ['host']);
-    const clip = video ? videoBox(video, people.length > 1) : null;
+    let clip = null;
+    // El video tiene su propio "Fondo y marcos", aparte del de los invitados.
+    const framed = video ? videoFrame : c.frame;
+    if (video) {
+      pos = videoTiles(video, people.length ? people.map(p => p.id) : ['host']);
+      clip = videoBox(video, people.length > 1);
+      if (framed && cfg.gap) {
+        const g = cfg.gap, full = video === 'chico' && people.length < 2;
+        for (const id in pos) if (!full) pos[id] = inset(pos[id], g);
+        if (video !== 'chico') clip = inset(clip, g);
+      }
+    }
     // En los cuadros el redondeo se limita para que no queden óvalos.
     const raw = cfg.shape || generalShape;
     const shape = !video && raw && { kind: raw.kind, r: raw.r.map(n => Math.min(+n || 0, 80)) };
     // Tu cámara es la que ya está en OBS: se ve por un agujero del fondo. Nunca se carga desde VDO.Ninja.
     const hole = pos.host || null; // en vertical la cámara la acomodás vos
     const W = f === 'v' ? 1080 : 1920, H = f === 'v' ? 1920 : 1080, whole = `M0 0H${W}V${H}H0Z`;
-    const covers = kind !== 'off' && (!!video || c.frame || c.layout !== 'pip');
+    // En "video en cuadro" y solo, tu cámara ocupa todo: no va ningún fondo encima del video.
+    const covers = video ? !(video === 'chico' && !people.length) : kind !== 'off' && (c.frame || c.layout !== 'pip');
     bg.style.display = covers ? '' : 'none';
-    bg.style.background = c.frame ? cfg.bg : '#000';
+    bg.style.background = framed ? cfg.bg : '#000';
     const holes = (hole ? outline(hole, shape) : '') + (clip ? outline(clip, null) : '');
     bg.style.clipPath = holes ? `path(evenodd, "${whole}${holes}")` : 'none';
     const all = [{ id: 'host' }, ...SLOTS.map((id, i) => ({ id, sid: cfg.guests[i].sid }))];
-    for (const p of all) {
+    for (const p of enabled ? all : []) {
       const isHost = p.id === 'host';
       // Los invitados se cargan siempre (sala de espera). Tu cuadro solo se dibuja en la vista previa.
       if (isHost && (opts.live || !pos.host)) { if (tiles.host) { tiles.host.remove(); delete tiles.host; } continue; }
@@ -149,13 +178,16 @@ function makeCall(stage, f, opts) {
       } else Object.assign(t.style, { opacity: 0, zIndex: 0 });
     }
     extras.textContent = '';
+    const border = (r, round) => {
+      if (!framed || !(cfg.borderW > 0)) return;
+      const s = el('div', 'frame', extras), w = cfg.borderW;
+      const outer = { x: 0, y: 0, w: r.w, h: r.h }, inner = { x: w, y: w, w: r.w - 2 * w, h: r.h - 2 * w };
+      Object.assign(s.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px', background: cfg.border, clipPath: `path(evenodd, "${outline(outer, round)}${outline(inner, round)}")` });
+    };
+    if (video) { if (pos.host && !(video === 'chico' && !people.length)) border(pos.host, shape); border(clip, null); }
     for (const p of people) {
       const r = pos[p.id]; if (!r) continue;
-      if (c.frame && cfg.borderW > 0) {
-        const s = el('div', 'frame', extras), w = cfg.borderW, id = 'm' + p.id;
-        const outer = { x: 0, y: 0, w: r.w, h: r.h }, inner = { x: w, y: w, w: r.w - 2 * w, h: r.h - 2 * w };
-        Object.assign(s.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px', background: cfg.border, clipPath: `path(evenodd, "${outline(outer, shape)}${outline(inner, shape)}")` });
-      }
+      if (!(video && p.id === 'host')) border(r, shape);
       if (c.names) {
         const n = el('div', 'gname', extras); n.textContent = p.name;
         const a = area(f);

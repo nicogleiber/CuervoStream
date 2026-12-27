@@ -1,15 +1,18 @@
 // Dibuja zócalos y logos. Lo usan la salida de OBS y la vista previa del panel.
 const uid = () => Math.random().toString(36).slice(2, 9);
 const el = (tag, cls, parent) => { const e = document.createElement(tag); if (cls) e.className = cls; if (parent) parent.append(e); return e; };
-const STYLES = { energico: 'Streaming enérgico', noticiero: 'Noticiero', liquido: 'Líquido', minimal: 'Minimalista', neon: 'Neón', deportivo: 'Deportivo' };
+const STYLES = { noticiero: 'Noticiero', neon: 'Neón', placa: 'Placa', vidrio: 'Cristal', linea: 'Línea', capas: 'Capas', degrade: 'Degradé', etiqueta: 'Etiquetas' };
+// Las plantillas que se sacaron pasan a la más parecida de las nuevas.
+const OLD_STYLES = { energico: 'placa', liquido: 'degrade', minimal: 'linea', deportivo: 'capas' };
+const styleOf = t => OLD_STYLES[t.style] || t.style;
 const INS = { izquierda: 'Deslizar desde la izquierda', derecha: 'Deslizar desde la derecha', abajo: 'Deslizar desde abajo', fundido: 'Fundido', lineas: 'Revelado por líneas', rebote: 'Rebote', corte: 'Corte directo' };
-const IDLES = { nada: 'Quieto', gesto: 'Un brillo cada tanto', suave: 'Movimiento suave', marcado: 'Movimiento marcado', ondas: 'Ondulación' };
+const IDLES = { nada: 'Quieto', gesto: 'Un brillo cada tanto', suave: 'Movimiento suave', marcado: 'Movimiento marcado', ondas: 'Cascada' };
 const CORNERS = { ai: 'Arriba izquierda', ad: 'Arriba derecha', bi: 'Abajo izquierda', bd: 'Abajo derecha' };
 
 const newLine = (text, bg, h) => ({ text, w: 100, h, bg, fg: '#ffffff', font: 'Arial', weight: '700', align: 'left', shadow: 'global' });
 function newThird(n) {
   return {
-    id: uid(), name: 'Zócalo ' + n, style: 'energico', width: 900, align: 'left', shadow: true, inAnim: 'izquierda', outAnim: 'izquierda',
+    id: uid(), name: 'Zócalo ' + n, style: 'placa', gap: 6, padX: 30, padY: 0, width: 900, align: 'left', shadow: true, inAnim: 'izquierda', outAnim: 'izquierda',
     idle: 'gesto', idleSecs: 8, intensity: 1, autoHide: 0,
     h: { margin: 90, bottom: 90, scale: 1 }, v: { margin: 40, bottom: 320, scale: 1 },
     lines: [newLine('Nombre y apellido', '#e5383b', 84), newLine('Cargo o tema', '#1d2333', 56)]
@@ -29,7 +32,7 @@ function newProfile(name) {
 
 function renderThird(stage, t, f) {
   // La plantilla manda salvo que haya una forma elegida.
-  const box = el('div', `third st-${t.style} idle-${t.idle}` + (t.shadow ? ' shadow' : ''), stage);
+  const box = el('div', `third st-${styleOf(t)} idle-${t.idle}` + (t.shadow ? ' shadow' : ''), stage);
   if (t.idle !== 'nada') box.classList.add('moving');
   const p = t[f], W = f === 'v' ? 1080 : 1920, align = p.align || t.align;
   box.dataset.el = 'third';
@@ -40,19 +43,22 @@ function renderThird(stage, t, f) {
   else if (align === 'right') { box.style.right = margin + 'px'; box.style.transformOrigin = '100% 100%'; }
   else { box.style.left = margin + 'px'; box.style.transformOrigin = '0 100%'; }
   const inner = el('div', 'in', box);
-  for (const l of t.lines) {
+  // Separación entre líneas (negativa = se pisan un poco) y relleno.
+  const gap = t.gap ?? (styleOf(t) === 'linea' ? 2 : 6), padY = t.padY || 0;
+  t.lines.forEach((l, n) => {
     const line = el('div', 'line', inner);
     if (l.shadow === 'si') line.classList.add('lshadow');
     // "no" quita la sombra propia del texto y de la caja; la global es del zócalo entero.
-    line.style.cssText = `width:${l.w}%;height:${l.h}px;font-size:${l.h * .62}px;color:${l.fg};background:${l.bg};--c:${l.bg};font-family:"${l.font.replace(/["\\;]/g, '')}",sans-serif;font-weight:${l.weight};` +
+    line.style.cssText = `width:${l.w}%;height:${l.h + 2 * padY}px;margin-top:${n ? gap : 0}px;font-size:${l.h * .62}px;color:${l.fg};background:${l.bg};--c:${l.bg};font-family:"${l.font.replace(/["\\;]/g, '')}",sans-serif;font-weight:${l.weight};` +
       `align-self:${{ left: 'flex-start', center: 'center', right: 'flex-end' }[l.align]};justify-content:${{ left: 'flex-start', center: 'center', right: 'flex-end' }[l.align]}`;
+    if (t.padX !== undefined) line.style.paddingLeft = line.style.paddingRight = t.padX + 'px';
     applyShape(line, l.shape || t.shape);
     const span = el('span', '', line); span.textContent = l.text;
     el('i', 'shine', line);
-  }
+  });
   // Si el texto no entra, se achica en vez de cortarse.
   for (const line of inner.children) {
-    const span = line.firstChild, free = line.clientWidth - parseFloat(line.style.fontSize);
+    const span = line.firstChild, cs = getComputedStyle(line), free = line.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     if (span.offsetWidth > free) span.style.scale = free / span.offsetWidth;
   }
   if (t.idle === 'gesto') box._timer = setInterval(() => { box.classList.remove('gesture'); void box.offsetWidth; box.classList.add('gesture'); }, Math.max(2, t.idleSecs) * 1000);
@@ -102,24 +108,19 @@ function trace(svg) {
   });
 }
 
-// Efecto agua: deforma el logo durante un momento y vuelve. Solo consume mientras dura.
-function water(target) {
-  const NS = 'http://www.w3.org/2000/svg', id = 'w' + uid();
-  const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('width', 0); svg.setAttribute('height', 0); svg.style.position = 'absolute';
-  svg.innerHTML = `<filter id="${id}" x="-20%" y="-20%" width="140%" height="140%"><feTurbulence type="fractalNoise" baseFrequency="0.015 0.03" numOctaves="1" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="0" xChannelSelector="R" yChannelSelector="G"/></filter>`;
-  document.body.append(svg); target.style.filter = `url(#${id})`;
-  const map = svg.querySelector('feDisplacementMap'), noise = svg.querySelector('feTurbulence'), t0 = performance.now();
-  (function step(now) {
-    const x = Math.min(1, (now - t0) / 2000);
-    map.setAttribute('scale', Math.sin(x * Math.PI) * 45);
-    noise.setAttribute('baseFrequency', `${.012 + .01 * x} ${.03 - .012 * x}`);
-    if (x < 1 && target.isConnected) requestAnimationFrame(step); else { target.style.filter = ''; svg.remove(); }
-  })(t0);
+// Destello: una luz que cruza el logo, recortada con su propia forma.
+function glint(target) {
+  for (const face of target.querySelectorAll('.face')) {
+    const src = face.dataset.src, g = el('i', 'glint', face);
+    g.style.maskImage = g.style.webkitMaskImage = `url("${src}")`;
+    g.animate([{ backgroundPosition: '150% 0' }, { backgroundPosition: '-50% 0' }], { duration: 1400, easing: 'ease-in-out' }).finished.finally(() => g.remove());
+  }
+  target.animate([{ scale: 1 }, { scale: 1.06, offset: .45 }, { scale: 1 }], { duration: 1400, easing: 'ease-in-out' });
 }
 
 const FX = {
   nada: 'Sin efecto', desaparecer: 'Desaparece y vuelve', izquierda: 'Se corre al costado', abajo: 'Se corre hacia abajo',
-  giro: 'Giro 3D', agua: 'Efecto agua', trazo: 'Trazo que se dibuja (solo SVG)'
+  giro: 'Giro 3D', agua: 'Destello', trazo: 'Trazo que se dibuja (solo SVG)'
 };
 function runFx(node, kind, corner) {
   const mot = node.firstChild, side = corner.endsWith('i') ? -1 : 1;
@@ -128,7 +129,7 @@ function runFx(node, kind, corner) {
   if (kind === 'izquierda') mot.animate([{ translate: '0' }, { translate: `${side * 180}% 0`, offset: .3 }, { translate: `${side * 180}% 0`, offset: .7 }, { translate: '0' }], o);
   if (kind === 'abajo') mot.animate([{ translate: '0' }, { translate: `0 ${corner[0] === 'a' ? 60 : 200}%`, offset: .4 }, { translate: '0' }], o);
   if (kind === 'giro') mot.animate([{ rotate: 'y 0deg' }, { rotate: 'y 360deg' }], { ...o, duration: 1400 });
-  if (kind === 'agua') water(mot);
+  if (kind === 'agua') glint(mot);
   if (kind === 'trazo') { const s = mot.querySelector('svg'); if (s) trace(s); }
 }
 
@@ -144,7 +145,7 @@ function renderLogos(stage, logos, f) {
     el('div', 'mot', n); return n;
   };
   const face = (mot, l) => {
-    const d = el('div', 'face', mot);
+    const d = el('div', 'face', mot); d.dataset.src = l.src.replace(/["\\\n]/g, '');
     const img = el('img', '', d); img.src = l.src; img.alt = '';
     if (l.shape) applyShape(d, l.shape);
     if (l.fx === 'trazo' && /\.svg$/i.test(l.src)) inlineSvg(l.src).then(s => { if (s) { img.replaceWith(s); trace(s); } });
@@ -193,7 +194,7 @@ const post = (url, body) => fetch(url, { method: 'POST', body: JSON.stringify(bo
 /* ---------- Extras: reloj y clima, cinta, EN VIVO, redes con QR ---------- */
 const newExtras = () => ({
   clock: { style: 'bloque', show: 'ambos', accent: '#e5383b', shape: null, pos: 'ad', every: 8, scale: 1, bg: '#1d2333', fg: '#ffffff', showCity: true, solid: true, cities: [{ name: 'Buenos Aires', lat: -34.6037, lon: -58.3816 }] },
-  ticker: { scale: 1, shape: null, source: 'propios', label: 'AHORA', text: 'Escribí acá tus titulares, uno por línea', rss: '', speed: 110, bg: '#1d2333', fg: '#ffffff', labelBg: '#e5383b', h: 0, v: 230 },
+  ticker: { scale: 1, shape: null, source: 'propios', label: 'AHORA', text: 'Escribí acá tus titulares, uno por línea', rss: '', speed: 110, bg: '#1d2333', fg: '#ffffff', labelBg: '#e5383b', up: { h: 0, v: 0 } },
   badge: { shape: null, text: 'EN VIVO', pos: 'ai', bg: '#e5383b', fg: '#ffffff', scale: 1 },
   social: { style: 'tarjeta', shape: null, title: 'Seguinos', text: '@tucanal', url: '', pos: 'bd', scale: 1, bg: '#1d2333', fg: '#ffffff' }
 });
@@ -208,15 +209,23 @@ function qrSvg(text) {
 }
 
 // Cada extra se arma una vez y solo se vuelve a armar si cambia su configuración.
-function renderExtras(stage, profile, live, f) {
+// Cómo entra cada cartel; la salida es lo mismo al revés.
+function enter(node, key, out) {
+  const side = node.closest('.stack')?.dataset.pos?.[1] === 'i' ? -60 : 60;
+  const from = key === 'ticker' ? { translate: '0 100%' } : key === 'badge' ? { opacity: 0, scale: .8 } : { opacity: 0, translate: side + 'px 0' };
+  return node.animate([from, { opacity: 1, scale: 1, translate: '0 0' }], { duration: out ? 350 : 500, easing: out ? 'cubic-bezier(.4,0,1,1)' : 'cubic-bezier(.2,.8,.2,1)', direction: out ? 'reverse' : 'normal', fill: 'both' });
+}
+function renderExtras(stage, profile, live, f, motion) {
   const x = profile.extras, L = profile.logos;
   const tickerOn = live.ticker;
-  const a = area(f), tickAt = Math.max(x.ticker[f], a.bottom);
+  const a = area(f), tickAt = x.ticker.up[f];
   const have = stage._extras ||= {};
   const part = (key, on, cfg, build) => {
     const id = on ? JSON.stringify(cfg) : '';
     if (have[key]?.id === id) return;
-    have[key]?.stop(); delete have[key];
+    const old = have[key]; delete have[key];
+    if (old && !on && motion) enter(old.node, key, true).finished.finally(old.stop);
+    else old?.stop();
     if (!on) return;
     const node = el('div', 'x x-' + key, stage); node.dataset.el = key; const stop = build(node) || (() => {});
     if (cfg[0].font) node.style.fontFamily = `"${cfg[0].font}", Arial, sans-serif`;
@@ -226,7 +235,8 @@ function renderExtras(stage, profile, live, f) {
       node.style.left = clampNum(free.x, a.x, W - a.x - node.offsetWidth * z) / z + 'px';
       node.style.top = clampNum(free.y, a.top, H - a.bottom - node.offsetHeight * z) / z + 'px';
     }
-    have[key] = { id, stop: () => { stop(); node.remove(); } };
+    have[key] = { id, node, stop: () => { stop(); node.remove(); } };
+    if (!old && motion) enter(node, key);
   };
   // Los extras de una misma esquina se apilan sin pisar a los logos.
   const corner = (node, cfg) => {
@@ -237,12 +247,13 @@ function renderExtras(stage, profile, live, f) {
     let stack = stage.querySelector(`.stack[data-pos="${pos}"]`);
     if (!stack) { stack = el('div', 'stack', stage); stack.dataset.pos = pos; }
     const logo = live.logos && [L.canal, L.programa].some(l => l.on && l.src && !(L.shared ? L.canal : l).free?.[f] && (L.shared ? L.canal.pos : l.pos) === pos);
-    const side = Math.max(M, a.x), gap = Math.max(M, pos[0] === 'a' ? a.top : a.bottom) + (logo ? L.size[f] + 16 : 0);
+    const side = Math.max(M, a.x), tape = pos[0] === 'b' && live.ticker && x.ticker.up[f] < 40 ? x.ticker.up[f] + 66 * (x.ticker.scale || 1) + 12 : 0;
+    const gap = Math.max(M, pos[0] === 'a' ? a.top : a.bottom, tape) + (logo ? L.size[f] + 16 : 0);
     stack.style.cssText = `${pos[0] === 'a' ? 'top:' + gap + 'px' : 'bottom:' + gap + 'px'};${pos[1] === 'i' ? 'left' : 'right'}:${side}px;align-items:${pos[1] === 'i' ? 'flex-start' : 'flex-end'}`;
     node.style.zoom = scale;
     stack.append(node);
   };
-  const layout = [safeOn, profile.shape, L.canal.free, L.programa.free, L.margin[f], L.size[f], L.shared, live.logos, L.canal.pos, L.programa.pos, L.canal.on, L.programa.on];
+  const layout = [safeOn, profile.shape, L.canal.free, L.programa.free, L.margin[f], L.size[f], L.shared, live.logos, L.canal.pos, L.programa.pos, L.canal.on, L.programa.on, live.ticker, x.ticker.up[f], x.ticker.scale];
 
   part('badge', live.badge, [x.badge, layout], n => {
     corner(n, x.badge); n.style.background = x.badge.bg; n.style.color = x.badge.fg;
@@ -282,12 +293,10 @@ function renderExtras(stage, profile, live, f) {
     if (s.url.trim()) { const img = el('img', '', n); try { img.src = qrSvg(s.url.trim()); } catch { img.remove(); } if (s.shape || generalShape) { const q = applyShape(img, s.shape); if (q.style.borderRadius.startsWith('999')) q.style.borderRadius = '16px'; if (q.style.clipPath !== 'none') q.style.clipPath = 'none'; } }
     const d = el('div', '', n); el('b', '', d).textContent = s.title;
     for (const line of s.text.split('\n').filter(Boolean)) el('div', '', d).textContent = line;
-    n.animate([{ opacity: 0, scale: .8 }, { opacity: 1, scale: 1 }], { duration: 400, easing: 'ease-out' });
   });
 
   part('ticker', tickerOn, [x.ticker, f, profile.shape, safeOn], n => {
     const t = x.ticker; const z = t.scale || 1; n.style.cssText = `zoom:${z};bottom:${tickAt / z}px;padding:0 ${a.x / z}px;background:${t.bg};color:${t.fg}`;
-    if (t.shape || generalShape) { applyShape(n, t.shape); n.style.left = n.style.right = Math.max(12, a.x) / z + 'px'; n.style.padding = '0'; }
     if (t.label) { const l = el('b', '', n); l.textContent = t.label; l.style.background = t.labelBg; }
     const win = el('div', 'win', n), track = el('div', 'track', win);
     let alive = true, news = [];
@@ -343,17 +352,17 @@ const useGeneral = p => { generalShape = p.shape || null; safeOn = p.safe !== fa
 /* ---------- Estilos completos: visten todos los gráficos de una vez ---------- */
 // [nombre, plantilla de zócalo, tipografía, fondo principal, texto, fondo secundario, texto, acento, forma, reloj, redes]
 const LOOKS = {
-  cuervo: ['Cuervo', 'minimal', 'Segoe UI', '#3f45c4', '#ffffff', '#0c0c16', '#ffffff', '#9b1b30', 'minimal', 'fila', 'tarjeta'],
+  cuervo: ['Cuervo', 'placa', 'Segoe UI', '#9b1b30', '#ffffff', '#0c0c16', '#ffffff', '#3f45c4', 'cuadrado', 'fila', 'tarjeta'],
   noticiero: ['Noticiero', 'noticiero', 'Arial', '#c1121f', '#ffffff', '#f4f4f5', '#14213d', '#c1121f', 'cuadrado', 'dividido', 'tarjeta'],
-  deportivo: ['Deportivo', 'deportivo', 'Bahnschrift', '#ffd60a', '#111111', '#111827', '#ffffff', '#ffd60a', 'cortado', 'fila', 'tarjeta'],
   neon: ['Neón', 'neon', 'Trebuchet MS', '#22d3ee', '#ffffff', '#d946ef', '#ffffff', '#22d3ee', 'redondeado', 'bloque', 'vertical'],
-  simple: ['Minimalista', 'minimal', 'Segoe UI', '#ffffff', '#ffffff', '#9ca3af', '#ffffff', '#ffffff', 'minimal', 'simple', 'minimal'],
-  elegante: ['Elegante', 'noticiero', 'Georgia', '#14110f', '#f5e6c4', '#c8a45d', '#14110f', '#c8a45d', 'cuadrado', 'bloque', 'tarjeta'],
-  claro: ['Claro', 'energico', 'Verdana', '#ffffff', '#111827', '#2563eb', '#ffffff', '#2563eb', 'redondeado', 'fila', 'tarjeta'],
-  calido: ['Cálido', 'liquido', 'Trebuchet MS', '#e8590c', '#ffffff', '#5c2b12', '#fff4e6', '#ffd43b', 'pildora', 'bloque', 'vertical']
+  cristal: ['Cristal', 'vidrio', 'Segoe UI', '#475569', '#ffffff', '#0f172a', '#e2e8f0', '#7dd3fc', 'redondeado', 'bloque', 'tarjeta'],
+  revista: ['Revista', 'linea', 'Georgia', '#e11d48', '#ffffff', '#f8fafc', '#ffffff', '#e11d48', 'cuadrado', 'simple', 'minimal'],
+  capas: ['Capas', 'capas', 'Bahnschrift', '#facc15', '#111111', '#18181b', '#ffffff', '#facc15', 'cuadrado', 'fila', 'tarjeta'],
+  atardecer: ['Atardecer', 'degrade', 'Verdana', '#ea580c', '#ffffff', '#7c3aed', '#ffffff', '#fbbf24', 'redondeado', 'fila', 'vertical'],
+  etiquetas: ['Etiquetas', 'etiqueta', 'Arial', '#ffffff', '#111111', '#111111', '#ffffff', '#111111', 'minimal', 'bloque', 'tarjeta']
 };
 // Estilos cuyos carteles usan un fondo propio en vez del color secundario del zócalo.
-const PANEL = { neon: ['#160b26', '#ffffff'], simple: ['#111318', '#ffffff'] };
+const PANEL = { neon: ['#160b26', '#ffffff'], revista: ['#111318', '#ffffff'], etiquetas: ['#ffffff', '#111111'] };
 function styleThird(t, key) {
   const [, style, font, bg, fg, bg2, fg2] = LOOKS[key];
   Object.assign(t, { style, shape: null });

@@ -34,15 +34,25 @@ function fit(box, kind) {
     : { width: '100%', height: '100%', left: 0, top: 0 });
 }
 new EventSource('/events').onmessage = e => {
-  const { live } = JSON.parse(e.data), v = live.video || {};
+  const { state, live } = JSON.parse(e.data), v = live.video || {};
   const guests = Object.keys(live.call?.on || {}).some(id => live.call.on[id] && live.call.present[id]);
-  const at = videoBox(v.layout, guests);
+  let at = videoBox(v.layout, guests);
+  const cfg = state.profiles.find(p => p.id === state.active)?.call;
+  const gap = cfg?.gap ?? 24;
+  if (v.frame && v.layout !== 'chico') at = inset(at, gap);
+  if (!v.on && video) { // sale achicándose apenas
+    video = null;
+    const leaving = box.animate([{ opacity: 1, scale: 1 }, { opacity: 0, scale: .95 }], { duration: 250, fill: 'forwards' });
+    leaving.finished.then(() => { if (!video) { box.hidden = true; crop.textContent = ''; frame = null; seq = 0; } leaving.cancel(); }, () => {});
+    return;
+  }
   Object.assign(box.style, { left: at.x + 'px', top: at.y + 'px', width: at.w + 'px', height: at.h + 'px' });
   video = v.on ? v : null;
   box.hidden = !video;
   if (!video) { crop.textContent = ''; frame = null; seq = 0; return; }
   if (v.seq === seq) return fit(at, v.kind);
   seq = v.seq;
+  box.animate([{ opacity: 0, scale: .95, translate: '0 30px' }, { opacity: 1, scale: 1, translate: '0 0' }], { duration: 550, delay: 150, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
   crop.textContent = '';
   frame = document.createElement('iframe');
   frame.allow = 'autoplay; encrypted-media';

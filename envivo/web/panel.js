@@ -290,9 +290,9 @@ function panelLooks(body) {
     b.setAttribute('aria-pressed', on);
     const one = el('span', 'sw', b), two = el('span', 'sw', b);
     one.textContent = name; two.textContent = 'Cargo o tema';
-    const [first, second] = k === 'simple' ? ['transparent', 'transparent'] : [bg, bg2];
+    const [first, second] = k === 'revista' ? ['#111318', '#111318'] : [bg, bg2];
     one.style.cssText = `background:${first};color:${fg};font-family:"${font}";border-left:5px solid ${accent}`;
-    two.style.cssText = `background:${second};color:${fg2};font-family:"${font}";border-left:5px solid ${k === 'simple' ? bg2 : 'transparent'}`;
+    two.style.cssText = `background:${second};color:${fg2};font-family:"${font}";border-left:5px solid transparent`;
   }
 }
 const num = (g, label, o, k, min, max, step) => field(g, label, o, k, 'number', { min, max, step });
@@ -308,11 +308,13 @@ function panelThirds(body, head) {
     toggle(row, live.onAir === t.id ? '' : 'Mostrar', live.onAir === t.id, () => liveAct('toggle', t.id));
   });
   const acts = el('div', 'group', list);
-  button(acts, 'Nuevo', () => { const t = newThird(ts.length + 1); if (profile().look) styleThird(t, profile().look); ts.push(t); sel = t.id; changed(true); }, 'main');
+  button(acts, 'Nuevo', () => { const t = newThird(ts.length + 1); if (LOOKS[profile().look]) styleThird(t, profile().look); ts.push(t); sel = t.id; changed(true); }, 'main');
   button(acts, 'Duplicar', () => { const t = structuredClone(third()); t.id = uid(); t.name += ' (copia)'; ts.push(t); sel = t.id; changed(true); });
   button(acts, 'Borrar', () => { const t = third(); commitHistory(); ts.splice(ts.indexOf(t), 1); if (!ts.length) ts.push(newThird(1)); sel = null; changed(true); toast(`Borraste "${t.name}"`, true); }, 'ghost');
 
   const t = third(), s = current();
+  const name = field(head, 'Nombre del zócalo', t, 'name', 'text', { maxLength: 40 });
+  name.onchange = () => drawInspector();
   // Un bloque por línea dentro de la pestaña elegida.
   const lines = build => t.lines.forEach((ln, n) => build(group(body, `Línea ${n + 1}: ${ln.text}`), ln));
   if (s === 'texto') {
@@ -321,12 +323,17 @@ function panelThirds(body, head) {
     const count = { n: t.lines.length };
     const c = field(g, 'Cantidad de líneas', count, 'n', { 1: '1', 2: '2', 3: '3' });
     c.oninput = () => { t.hidden ||= []; while (t.lines.length > +c.value) t.hidden.unshift(t.lines.pop()); while (t.lines.length < +c.value) t.lines.push(t.hidden.shift() || newLine('Otra línea', '#1d2333', 56)); changed(true); };
-    field(g, 'Nombre en la lista', t, 'name', 'text');
   }
   if (s === 'tamano') {
     const g = group(body, 'Zócalo completo');
     num(g, 'Ancho', t, 'width', 200, 1840, 10);
     num(g, `Escala ${fmt === 'v' ? 'vertical' : 'horizontal'}`, t[fmt], 'scale', .3, 2.5, .05);
+    t.gap ??= styleOf(t) === 'linea' ? 2 : 6; t.padX ??= 30; t.padY ??= 0;
+    const sp = group(body, 'Espaciado');
+    num(sp, 'Separación entre líneas', t, 'gap', -40, 80, 2);
+    note(sp, 'Con números negativos las líneas se pisan.');
+    num(sp, 'Relleno a los costados', t, 'padX', 0, 200, 2);
+    num(sp, 'Relleno arriba y abajo', t, 'padY', 0, 80, 2);
     lines((p, ln) => { num(p, 'Ancho (%)', ln, 'w', 20, 100, 5); num(p, 'Alto', ln, 'h', 24, 200, 2); });
   }
   if (s === 'color') {
@@ -339,6 +346,7 @@ function panelThirds(body, head) {
   }
   if (s === 'forma') {
     const g = group(body, 'Zócalo completo');
+    t.style = styleOf(t);
     field(g, 'Plantilla', t, 'style', STYLES);
     shapeField(g, t);
     lines((p, ln) => shapeField(p, ln, 'Esquinas (si es distinta)'));
@@ -444,10 +452,11 @@ function panelExtra(body) {
     if (k === 'clock') field(g, 'Plantilla', o, 'style', { bloque: 'Bloque', minimal: 'Sin fondo', fila: 'En una fila', dividido: 'Dividido', simple: 'Hora - temperatura' }, {}, true);
     if (k === 'clock' && o.style === 'simple') field(g, 'Con fondo', o, 'solid', 'check');
     if (k === 'social') field(g, 'Plantilla', o, 'style', { tarjeta: 'Tarjeta', minimal: 'Minimalista', vertical: 'QR arriba', solo: 'Solo el QR' });
-    shapeField(g, o);
+    if (k === 'ticker') note(g, 'La cinta va de lado a lado.');
+    else shapeField(g, o);
   }
   if (s === 'posicion') {
-    if (k === 'ticker') num(g, `Altura desde abajo (${fmt === 'v' ? 'vertical' : 'horizontal'})`, o, fmt, 0, 1700, 10);
+    if (k === 'ticker') num(g, `Altura desde abajo (${fmt === 'v' ? 'vertical' : 'horizontal'}, 0 = al borde)`, o.up, fmt, 0, 1700, 10);
     else cornerField(g, o);
   }
   if (s === 'animacion') num(g, 'Velocidad de la cinta', o, 'speed', 30, 400, 10);

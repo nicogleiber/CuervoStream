@@ -23,14 +23,17 @@ label{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .line{position:relative;overflow:hidden;display:flex;align-items:center;padding:0 .5em;white-space:nowrap;line-height:1}
 .line>span{position:relative;z-index:1;display:inline-block}
 .line.lshadow{box-shadow:var(--sh)}.line.lshadow>span{text-shadow:0 2px 6px #0008}
-.st-energico .line{transform:skewX(-8deg);border-left:14px solid #fff9;text-transform:uppercase}.st-energico .line>span{transform:skewX(8deg)}
 .st-noticiero .line{border-bottom:5px solid #0006}
-.st-liquido .line{border-radius:999px;padding:0 .9em}
-.st-liquido .line::before,.st-liquido .line::after{content:"";position:absolute;width:140%;aspect-ratio:1;left:-20%;top:45%;border-radius:43%;background:#fff;opacity:.13}
-.st-liquido .line::after{top:58%;border-radius:40%}
-.st-minimal .in{gap:2px}.st-minimal .line{background:transparent!important;border-left:6px solid var(--c)}
 .st-neon .line{border:3px solid var(--c);background:#0b0d14cc!important;border-radius:10px;box-shadow:0 0 18px var(--c),inset 0 0 12px var(--c)}
-.st-deportivo .line{clip-path:polygon(0 0,100% 0,calc(100% - 28px) 100%,0 100%);font-style:italic;text-transform:uppercase;padding-right:1em}
+.st-placa .line::before{content:"";position:absolute;left:0;top:0;bottom:0;width:12px;background:#ffffffd9}
+.st-placa .line{box-shadow:8px 8px 0 #0007}
+.st-vidrio .line{background:linear-gradient(180deg,#ffffff38,#ffffff0d 55%),color-mix(in srgb,var(--c) 68%,transparent)!important;border:1px solid #ffffff66;border-radius:14px}
+.st-linea .line{background:linear-gradient(90deg,#000b,#0006 55%,transparent)!important}
+.st-linea .line::before{content:"";position:absolute;left:0;bottom:0;width:38%;height:6px;background:var(--c)}
+.st-linea .line~.line::before{width:14%;height:3px}
+.st-capas .line{background:linear-gradient(115deg,var(--c) 0 calc(100% - 46px),#fff calc(100% - 46px) calc(100% - 32px),var(--c) calc(100% - 32px) calc(100% - 20px),transparent calc(100% - 20px))!important;text-transform:uppercase;letter-spacing:.02em}
+.st-degrade .line{background:linear-gradient(90deg,var(--c) 0 45%,color-mix(in srgb,var(--c) 75%,transparent) 70%,transparent)!important}
+.st-etiqueta .line{width:max-content!important;max-width:100%}
 
 /* En reposo (solo transform y opacidad: casi no consumen) */
 .line .shine{position:absolute;top:0;bottom:0;left:0;width:22%;background:linear-gradient(100deg,transparent,#fff7,transparent);transform:translateX(-120%);pointer-events:none}
@@ -40,12 +43,10 @@ label{display:flex;justify-content:space-between;align-items:center;gap:8px}
 @keyframes float{50%{transform:translateY(calc(-7px*var(--k)))}}
 .idle-marcado .in{animation:beat 1.6s ease-in-out infinite}
 @keyframes beat{50%{transform:scale(calc(1 + .04*var(--k))) rotate(calc(-.6deg*var(--k)))}}
-.idle-ondas .line{animation:wob 2.4s ease-in-out infinite}
+.idle-ondas .line{animation:wob 3s ease-in-out infinite}
 .idle-ondas .line:nth-child(2){animation-delay:-.8s}.idle-ondas .line:nth-child(3){animation-delay:-1.6s}
-@keyframes wob{50%{transform:translateX(calc(14px*var(--k))) scaleY(calc(1 + .06*var(--k)))}}
-.st-liquido.moving .line::before{animation:turn 7s linear infinite}
-.st-liquido.moving .line::after{animation:turn 11s linear infinite reverse}
-@keyframes turn{to{transform:rotate(360deg)}}
+@keyframes wob{50%{translate:calc(14px*var(--k)) 0}}
+.glint{position:absolute;inset:0;pointer-events:none;background:linear-gradient(105deg,transparent 40%,#fff 50%,transparent 60%) no-repeat;background-size:250% 100%;background-position:150% 0;-webkit-mask:center/contain no-repeat;mask:center/contain no-repeat}
 
 /* Logos */
 .logo{position:absolute;perspective:900px}

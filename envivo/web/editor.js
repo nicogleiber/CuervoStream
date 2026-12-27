@@ -33,13 +33,13 @@ function drawSelection() {
 // Guarda la posición nueva según cómo se ubica cada elemento.
 function move(key, r) {
   const p = profile(), W = fmt === 'v' ? 1080 : 1920, H = fmt === 'v' ? 1920 : 1080, a = area(fmt);
-  r.x = Math.round(clampNum(r.x, a.x, W - a.x - r.w)); r.y = Math.round(clampNum(r.y, a.top, H - a.bottom - r.h));
+  r.x = Math.round(clampNum(r.x, a.x, W - a.x - r.w)); r.y = Math.round(key === 'ticker' ? clampNum(r.y, 0, H - r.h) : clampNum(r.y, a.top, H - a.bottom - r.h));
   if (key === 'third') {
     const t = third(), pos = t[fmt], center = r.x + r.w / 2;
     pos.align = Math.abs(center - W / 2) < SNAP * 1.5 ? 'center' : center < W / 2 ? 'left' : 'right';
     if (pos.align !== 'center') pos.margin = Math.max(0, Math.round(pos.align === 'left' ? r.x : W - r.x - r.w));
     pos.bottom = Math.max(0, Math.round(H - r.y - r.h));
-  } else if (key === 'ticker') p.extras.ticker[fmt] = Math.max(0, Math.round(H - r.y - r.h));
+  } else if (key === 'ticker') p.extras.ticker.up[fmt] = Math.max(0, Math.round(H - r.y - r.h));
   else {
     const o = key.startsWith('logo-') ? p.logos[key.slice(5)] : p.extras[key];
     (o.free ||= {})[fmt] = { x: r.x, y: r.y };
@@ -86,7 +86,7 @@ pv.addEventListener('pointerdown', e => {
     if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
     moved = true;
     if (handle) now = { ...start, w: Math.max(40, start.w + dx), h: Math.max(30, start.h * Math.max(40, start.w + dx) / start.w) };
-    else now = magnet({ ...start, x: start.x + dx, y: start.y + dy });
+    else now = picked === 'ticker' ? { ...start, y: start.y + dy } : magnet({ ...start, x: start.x + dx, y: start.y + dy });
     place(box, now);
   };
   const onUp = ev => {

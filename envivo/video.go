@@ -19,6 +19,7 @@ type Video struct {
 	Loop      bool   `json:"loop"`
 	Mute      bool   `json:"mute"`
 	HideThird bool   `json:"hideThird"`
+	Frame     bool   `json:"frame"` // fondo y marcos
 	Seq       int    `json:"seq"`
 }
 
@@ -126,7 +127,7 @@ func videoOn(link string, loop, mute, hideThird bool) error {
 	mu.Lock()
 	defer mu.Unlock()
 	videoOff()
-	live.Video = Video{On: true, Layout: live.Video.Layout, Kind: kind, ID: id, Loop: loop, Mute: mute, HideThird: hideThird, Seq: live.Video.Seq + 1}
+	live.Video = Video{On: true, Layout: live.Video.Layout, Frame: live.Video.Frame, Kind: kind, ID: id, Loop: loop, Mute: mute, HideThird: hideThird, Seq: live.Video.Seq + 1}
 	if hideThird && live.OnAir != "" {
 		live.held, live.OnAir = live.OnAir, ""
 		live.Seq++

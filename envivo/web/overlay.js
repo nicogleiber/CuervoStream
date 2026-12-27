@@ -3,15 +3,18 @@ const stage = document.getElementById('stage');
 if (f === 'v') stage.classList.add('v');
 const fit = () => stage.style.transform = `scale(${innerWidth / (f === 'v' ? 1080 : 1920)})`;
 addEventListener('resize', fit); fit();
-let box = null, boxKey = '', shown = null, logoKey = '', clearLogos = () => {}, rev = -1;
+let box = null, boxKey = '', shown = null, logoKey = '', logosOn = null, clearLogos = () => {}, rev = -1;
 // Invitados: la salida horizontal además acomoda tu cámara y avisa quién está conectado.
 let last = null;
 const call = makeCall(stage, f, { live: true });
 const connected = new Set();
+let cameraTimer = 0;
 function drawCall({ p, live }) {
   const video = f === 'h' && live.video?.on ? live.video.layout || 'lado' : '';
-  const { host } = call.update(p, live.call, video);
-  if (f === 'h') sendCamera(p.call || newCallCfg(), host, !!video);
+  const { host } = call.update(p, live.call, video, !!live.video?.frame);
+  // La cámara se mueve cuando el velo ya la está tapando.
+  clearTimeout(cameraTimer);
+  if (f === 'h') cameraTimer = setTimeout(() => sendCamera(p.call || newCallCfg(), host, !!video), 140);
 }
 const report = (on, off = []) => post('/api/presence', { on, off }).catch(() => {});
 addEventListener('message', e => {
@@ -37,9 +40,18 @@ listen(async ({ state, live }) => {
   if (state.rev !== rev) { rev = state.rev; document.getElementById('fonts').href = '/fonts/all.css?' + rev; }
   const lk = JSON.stringify([p.logos, live.logos, p.shape, p.safe]);
   useGeneral(p);
-  if (lk !== logoKey) { logoKey = lk; clearLogos(); clearLogos = live.logos ? renderLogos(stage, p.logos, f) : () => {}; }
+  if (lk !== logoKey) {
+    logoKey = lk;
+    const toggled = logosOn !== null && logosOn !== live.logos, draw = () => {
+      clearLogos(); clearLogos = live.logos ? renderLogos(stage, p.logos, f) : () => {};
+      if (toggled && live.logos) stage.querySelectorAll('.logo').forEach(n => n.animate([{ opacity: 0, scale: .7 }, { opacity: 1, scale: 1 }], { duration: 500, easing: 'cubic-bezier(.2,.8,.2,1)' }));
+    };
+    logosOn = live.logos;
+    if (toggled && !live.logos) Promise.all([...stage.querySelectorAll('.logo')].map(n => n.animate([{ opacity: 1, scale: 1 }, { opacity: 0, scale: .7 }], { duration: 350, fill: 'forwards' }).finished)).finally(() => { if (logoKey === lk) draw(); });
+    else draw();
+  }
   useGeneral(p);
-  renderExtras(stage, withExtras(p), live, f);
+  renderExtras(stage, withExtras(p), live, f, true);
   last = { p, live }; drawCall(last);
   const t = p.thirds.find(x => x.id === live.onAir);
   const key = t ? JSON.stringify([t, p.shape]) : '';

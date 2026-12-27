@@ -137,6 +137,10 @@ func act(action, id string, index int, value ...int) {
 			broadcast()
 		}
 		return
+	case "video-frame":
+		live.Video.Frame = !live.Video.Frame
+		broadcast()
+		return
 	case "video-off", "video-end":
 		if action == "video-end" && (v != live.Video.Seq || live.Video.Loop) {
 			return
