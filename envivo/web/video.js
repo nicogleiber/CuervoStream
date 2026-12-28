@@ -78,12 +78,24 @@ function music(s) {
 const nextSong = () => fetch('/api/live', { method: 'POST', body: JSON.stringify({ action: 'music-end', value: trackSeq }) });
 player.onended = nextSong;
 player.onerror = () => setTimeout(nextSong, 3000);
+// Botonera: un sonido corta al anterior.
+const effect = new Audio();
+let sfxSeq = null;
+function sounds(x) {
+  effect.volume = (x.vol ?? 80) / 100;
+  if (sfxSeq !== null && x.seq !== sfxSeq) {
+    effect.pause();
+    if (x.url) { effect.src = x.url; effect.play().catch(() => {}); }
+  }
+  sfxSeq = x.seq;
+}
 new EventSource('/events').onmessage = e => {
   const { state, live } = JSON.parse(e.data), v = live.video || {};
   const guests = Object.keys(live.call?.on || {}).some(id => live.call.on[id] && live.call.present[id]);
   const foto = v.kind === 'foto';
   let at = videoBox(v.layout, guests, foto);
   music(live.screen || {});
+  sounds(live.sfx || {});
   const cfg = state.profiles.find(p => p.id === state.active)?.call;
   const gap = cfg?.gap ?? 24;
   if (v.frame && v.layout !== 'chico') at = inset(at, gap);

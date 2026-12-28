@@ -6,9 +6,10 @@ let mode = 'live', tab = 'estilos', view = 'design', picked = null;
 const openPanels = new Set(['l0']);
 const profile = () => S.profiles.find(p => p.id === S.active) || S.profiles[0];
 const third = () => profile().thirds.find(t => t.id === sel) || profile().thirds[0];
-const complete = p => withCall(withExtras(p));
+const complete = p => { const q = withCall(withExtras(p)); withProgram(q); return q; };
 
 const ICONS = {
+  programa: '<path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
   pantallas: '<rect x="2" y="4" width="20" height="14" rx="2"/><path d="M10 8v6M14 8v6M8 22h8"/>',
   estilos: '<path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.500-2s0-2.500 2-2.500H18a3 3 0 0 0 3-3C21 7 17 3 12 3z"/><circle cx="7.500" cy="11" r="1"/><circle cx="11" cy="7.500" r="1"/><circle cx="15.500" cy="8.500" r="1"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
@@ -25,11 +26,12 @@ const ICONS = {
   link: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>',
   play: '<path d="M7 5l12 7-12 7z"/>'
 };
-const TABS = { estilos: 'Estilos', zocalos: 'Zócalo', logos: 'Logos', reloj: 'Reloj y QR', carteles: 'Carteles', pantallas: 'Pantallas', invitados: 'Invitados', ajustes: 'Ajustes' };
+const TABS = { estilos: 'Estilos', zocalos: 'Zócalo', logos: 'Logos', reloj: 'Reloj y QR', carteles: 'Carteles', pantallas: 'Pantallas', programa: 'Programa', invitados: 'Invitados', ajustes: 'Ajustes' };
 // Paneles con más de un elemento: primero se elige cuál.
 const ITEMS = { logos: { canal: 'Canal', programa: 'Programa' }, reloj: { clock: 'Reloj y temperatura', social: 'Redes y QR' }, carteles: { badge: 'EN VIVO', ticker: 'Cinta' } };
 const P = { tamano: 'Tamaño', color: 'Color', tipo: 'Tipografía', forma: 'Forma', posicion: 'Alineación' };
 const PROPS = {
+  programa: { escaleta: 'Escaleta', momentos: 'Momentos' },
   pantallas: { plantilla: 'Plantilla', texto: 'Textos', color: 'Colores y letra', extras: 'Qué muestra', carpetas: 'Carpetas' },
   zocalos: { texto: 'Texto', ...P, animacion: 'Animación' },
   logos: { archivo: 'Archivo', tamano: P.tamano, forma: P.forma, posicion: P.posicion, animacion: 'Animación' },
@@ -110,7 +112,20 @@ function field(parent, label, obj, key, type, extra = {}, redraw = false) {
     if (type === 'check') i.checked = obj[key]; else i.value = obj[key];
     if (list) i.setAttribute('list', list);
   }
-  i.oninput = () => {
+  let hex = null;
+  if (type === 'color') {
+    hex = el('input', 'hex', l); hex.type = 'text'; hex.value = i.value.toUpperCase(); hex.maxLength = 7; hex.spellcheck = false;
+    hex.setAttribute('aria-label', label + ', código #HEX');
+    hex.oninput = () => {
+      const m = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(hex.value.trim());
+      if (!m) return;
+      const h = m[1].length === 3 ? [...m[1]].map(c => c + c).join('') : m[1];
+      i.value = '#' + h; i.oninput(null);
+    };
+    hex.onchange = () => { hex.value = i.value.toUpperCase(); };
+  }
+  i.oninput = e => {
+    if (hex && e) hex.value = i.value.toUpperCase();
     if (type === 'check') obj[key] = i.checked;
     else if (type === 'number') { const n = parseFloat(i.value); if (!isFinite(n) || (extra.min !== undefined && n < extra.min)) return; obj[key] = n; }
     else obj[key] = i.value;
@@ -173,7 +188,7 @@ async function help() {
     };
     show(i);
     const timer = setInterval(async () => { if (!d.open || !list.isConnected) return clearInterval(timer); show(await info()); }, 2000);
-    el('p', 'note', d).textContent = 'Los gráficos ya están en tu escena. Para sumarlos a otra: Herramientas > Agregar gráficos a esta escena.\nAtajos con Ctrl+Alt: 1 a 9 zócalos, 0 ocultar, L logos, V cartel, C reloj, T cinta, R redes, G/D/P disposiciones, X sin invitados.';
+    el('p', 'note', d).textContent = 'Los gráficos ya están en tu escena. Para sumarlos a otra: Herramientas > Agregar gráficos a esta escena.\nCon el panel a la vista, teclado numérico: 1 a 9 sonidos y 0+1 a 0+9 zócalos; Espacio: siguiente paso; Escape: quitar todo.\nDesde cualquier programa, con Ctrl+Alt: 1 a 9 zócalos, 0 ocultar, L logos, V cartel, C reloj, T cinta, R redes, G/D/P disposiciones, X sin invitados.';
     button(d, 'Cerrar', () => d.close(), 'main');
   });
 }
@@ -214,6 +229,9 @@ function drawRail() {
 // "auto": en la pestaña En vivo se ve lo que está al aire; en las demás, todo lo editable.
 const designing = () => mode === 'config' && view === 'design';
 function drawPreview() {
+  const simple = mode === 'live' && isSimple(false);
+  document.body.classList.toggle('simple', simple);
+  if (simple) { clearLogos(); if (pbox) clearInterval(pbox._timer); if (pstage) Object.values(pstage._extras || {}).forEach(e => e.stop()); pbox = pstage = null; $('preview').textContent = ''; return; }
   const box = $('preview'), W = fmt === 'v' ? 1080 : 1920, H = fmt === 'v' ? 1920 : 1080;
   const avail = box.parentElement.clientWidth, maxH = Math.max(300, innerHeight - (mode === 'live' ? 150 : 330));
   const scale = Math.min(avail / W, (fmt === 'v' ? Math.max(maxH, 460) : maxH) / H);
@@ -266,7 +284,7 @@ function toggle(parent, text, on, fn) {
 }
 function drawDeck() {
   if (!S) return;
-  liveControls($('deck'), profile(), live, { texts: mode === 'live' });
+  liveControls($('deck'), profile(), live, { texts: mode === 'live', compact: mode !== 'live', onMode: () => drawPreview() });
 }
 
 /* ---------- panel de propiedades: un panel por elemento, una pestaña por propiedad ---------- */
@@ -287,7 +305,7 @@ function drawInspector() {
     const b = button(tabs, name, () => { prop[tab] = k; drawInspector(); });
     b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', current() === k);
   }
-  ({ estilos: panelLooks, zocalos: panelThirds, logos: panelLogos, reloj: panelExtra, carteles: panelExtra, pantallas: panelScreens, invitados: panelGuests, ajustes: panelSettings })[tab](body, head);
+  ({ estilos: panelLooks, zocalos: panelThirds, logos: panelLogos, reloj: panelExtra, carteles: panelExtra, pantallas: panelScreens, programa: panelProgram, invitados: panelGuests, ajustes: panelSettings })[tab](body, head);
   $('room').hidden = !(tab === 'invitados' && current() === 'mensajes' && profile().call.enabled);
   if (!$('room').hidden) drawRoom(profile().call);
   head.parentElement.scrollTop = scroll;
@@ -331,6 +349,9 @@ function panelThirds(body, head) {
   if (s === 'texto') {
     const g = group(body);
     t.lines.forEach((ln, n) => field(g, 'Línea ' + (n + 1), ln, 'text', 'text'));
+    t.guest ??= '';
+    field(g, 'Aparece al sacar al aire a', t, 'guest', { '': 'A nadie', ...Object.fromEntries(profile().call.guests.map((x, i) => ['s' + (i + 1), x.name])) });
+    note(g, 'Para que se vaya solo, poné los segundos en la pestaña Animación.');
     const count = { n: t.lines.length };
     const c = field(g, 'Cantidad de líneas', count, 'n', { 1: '1', 2: '2', 3: '3' });
     c.oninput = () => { t.hidden ||= []; while (t.lines.length > +c.value) t.hidden.unshift(t.lines.pop()); while (t.lines.length < +c.value) t.lines.push(t.hidden.shift() || newLine('Otra línea', '#1d2333', 56)); changed(true); };
@@ -639,7 +660,7 @@ async function folderCards(body) {
   const wrap = el('div', 'col', body);
   const draw = info => {
     wrap.textContent = '';
-    for (const [kind, title, what] of [['music', 'Carpeta de música', 'temas'], ['images', 'Carpeta de imágenes', 'imágenes']]) {
+    for (const [kind, title, what] of [['music', 'Carpeta de música', 'temas'], ['images', 'Carpeta de imágenes', 'imágenes'], ['sounds', 'Carpeta de sonidos', 'sonidos']]) {
       const c = group(wrap, title), f = info[kind];
       note(c, f.dir ? `${f.dir} · ${f.count} ${what}` : 'Sin elegir.');
       const send = async extra => {
@@ -656,6 +677,9 @@ async function folderCards(body) {
 }
 
 function panelSettings(body) {
+  const lw = group(body, 'Modo liviano'), v0 = { on: !!live.lite };
+  const l0 = field(lw, 'Sin movimientos decorativos', v0, 'on', 'check'); l0.oninput = () => liveAct('lite');
+  note(lw, 'Deja quietos los fondos animados y los adornos. Las entradas y salidas siguen.');
   const sa = group(body, 'Áreas seguras'), area_ = { on: profile().safe !== false };
   const chk = field(sa, 'Mantener todo dentro', area_, 'on', 'check');
   chk.oninput = () => { profile().safe = chk.checked; changed(); };
@@ -676,6 +700,13 @@ function fontList() {
 function drawAll() { drawTop(); drawRail(); drawPreview(); drawInspector(); drawDeck(); }
 
 addEventListener('resize', () => S && drawPreview());
+// Atajos con el teclado numérico: 1 a 9 sonidos; con el 0 apretado, 1 a 9 zócalos.
+let zeroDown = false;
+addEventListener('keyup', e => {
+  if (e.code === 'Numpad0') zeroDown = false;
+  if (e.code === 'Space' && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) e.preventDefault();
+});
+addEventListener('blur', () => { zeroDown = false; });
 addEventListener('keydown', e => {
   if (!S || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || $('dlg').open) return;
   if (e.ctrlKey || e.metaKey) {
@@ -685,9 +716,18 @@ addEventListener('keydown', e => {
     return;
   }
   if (e.key === 'Escape' && picked && mode === 'config') { picked = null; drawSelection(); return; }
-  if (e.key === 'Escape' || e.key === '0') liveAct('hide');
-  const t = profile().thirds[+e.key - 1];
-  if (t) liveAct('toggle', t.id);
+  const num = /^Numpad([0-9])$/.exec(e.code);
+  if (num) {
+    e.preventDefault();
+    if (num[1] === '0') { zeroDown = true; return; }
+    if (e.repeat) return;
+    const n = +num[1] - 1;
+    if (zeroDown) { const t = profile().thirds[n]; if (t) liveAct('toggle', t.id); }
+    else { const x = (live.sounds || [])[n]; if (x) liveAct('sound', x.id); }
+    return;
+  }
+  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) liveAct('next'); return; }
+  if (e.key === 'Escape') liveAct('clear');
 });
 
 (async () => {
@@ -700,7 +740,7 @@ addEventListener('keydown', e => {
       S = msg.state;
       S.profiles ||= [];
       if (!S.profiles.length) { const p = complete(newProfile('Mi programa')); S.profiles = [p]; S.active = p.id; dirty = true; }
-      S.profiles.forEach(p => { if (!p.call) dirty = true; complete(p); });
+      S.profiles.forEach(p => { if (!p.call || !p.momentos) dirty = true; complete(p); });
       base = snap(); past = []; future = [];
       if (dirty) flush();
       drawAll();

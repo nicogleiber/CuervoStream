@@ -420,6 +420,72 @@ static void WatchMute()
 	}
 }
 
+/* ---------- semáforo del micrófono para el celular ----------
+ * Un solo medidor, y el archivo se escribe solo cuando cambia el color. */
+static obs_volmeter_t *meter = nullptr;
+static std::string meterName;
+static std::atomic<uint64_t> heardAt{0};
+
+static void OnLevel(void *, const float[MAX_AUDIO_CHANNELS], const float peak[MAX_AUDIO_CHANNELS],
+		    const float[MAX_AUDIO_CHANNELS])
+{
+	if (peak[0] > -45.0f)
+		heardAt = os_gettime_ns();
+}
+
+static void StopMeter()
+{
+	if (meter)
+		obs_volmeter_destroy(meter);
+	meter = nullptr;
+	meterName.clear();
+}
+
+static void WatchMic()
+{
+	static int ticks = 0;
+	static std::string last;
+	if (ticks++ % 5) // una vez por segundo
+		return;
+
+	std::string name = callMic;
+	if (name.empty())
+		obs_enum_sources(
+			[](void *data, obs_source_t *source) {
+				if (strcmp(obs_source_get_unversioned_id(source), "wasapi_input_capture") != 0)
+					return true;
+				*static_cast<std::string *>(data) = obs_source_get_name(source);
+				return false;
+			},
+			&name);
+
+	obs_source_t *mic = name.empty() ? nullptr : obs_get_source_by_name(name.c_str());
+	const char *state = "sin";
+	if (mic) {
+		if (name != meterName) {
+			StopMeter();
+			meter = obs_volmeter_create(OBS_FADER_LOG);
+			obs_volmeter_add_callback(meter, OnLevel, nullptr);
+			obs_volmeter_attach_source(meter, mic);
+			meterName = name;
+			heardAt = os_gettime_ns();
+		}
+		if (obs_source_muted(mic))
+			state = "mudo";
+		else
+			state = os_gettime_ns() - heardAt < 12000000000ULL ? "ok" : "silencio";
+	} else {
+		StopMeter();
+	}
+	obs_source_release(mic);
+
+	if (last == state)
+		return;
+	const std::string json = std::string("{\"state\":\"") + state + "\"}";
+	if (os_quick_write_utf8_file(DataFile("micro.json").c_str(), json.c_str(), json.size(), false))
+		last = state;
+}
+
 static void WatchClick()
 {
 	static long long last = -1;
@@ -720,6 +786,7 @@ static void WatchCamera()
 		WatchCall();
 		WatchClick();
 		WatchMute();
+		WatchMic();
 		if (ticks++ % 10 == 0)
 			ListDevices();
 	});
@@ -793,11 +860,13 @@ static void OnEvent(enum obs_frontend_event event, void *)
 		fixedReady = false;
 	} else if (event == OBS_FRONTEND_EVENT_SCENE_COLLECTION_CLEANUP) {
 		fixedReady = false;
+		StopMeter();
 		StopCall(); // suelta las fuentes antes de que OBS las cierre
 	} else if (event == OBS_FRONTEND_EVENT_EXIT) {
 		fixedReady = false;
 		if (watcher)
 			watcher->stop();
+		StopMeter();
 		StopCall();
 		if (panel)
 			panel->closeBrowser();

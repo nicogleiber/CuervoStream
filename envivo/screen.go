@@ -5,6 +5,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -36,10 +37,11 @@ type Photo struct {
 }
 
 var (
-	folders   = map[string]string{} // "music" e "images"
+	folders   = map[string]string{} // "music", "images" y "sounds"
 	photoNext *time.Timer
 	mediaExts = map[string]map[string]bool{
 		"music":  {".mp3": true, ".m4a": true, ".aac": true, ".ogg": true, ".opus": true, ".wav": true, ".flac": true},
+		"sounds": {".mp3": true, ".m4a": true, ".aac": true, ".ogg": true, ".opus": true, ".wav": true, ".flac": true},
 		"images": {".png": true, ".jpg": true, ".jpeg": true, ".webp": true, ".gif": true},
 	}
 )
@@ -49,13 +51,26 @@ func loadFolders() {
 	json.Unmarshal(b, &folders)
 }
 
+// La columna en curso puede traer su propia carpeta de imágenes.
+func folderOf(kind string) string {
+	if kind == "images" && columnImages != "" {
+		return columnImages
+	}
+	return folders[kind]
+}
+
+// Cada archivo se pide con su carpeta en la dirección, para que no se mezclen dos con el mismo nombre.
+func folderURL(kind, name string) string {
+	return "/folder/" + kind + "/" + url.PathEscape(name)
+}
+
 // Los archivos de la carpeta, en orden alfabético.
 func mediaList(kind string) []string {
 	out := []string{}
-	if folders[kind] == "" {
+	if folderOf(kind) == "" {
 		return out
 	}
-	entries, _ := os.ReadDir(folders[kind])
+	entries, _ := os.ReadDir(folderOf(kind))
 	for _, e := range entries {
 		if !e.IsDir() && mediaExts[kind][strings.ToLower(filepath.Ext(e.Name()))] {
 			out = append(out, e.Name())
@@ -193,6 +208,7 @@ func mediaAPI(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Kind, Dir string
 			Pick      bool
+			Only      bool // solo elegir la carpeta (la de una columna)
 		}
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&in) != nil || mediaExts[in.Kind] == nil {
 			http.Error(w, "pedido inválido", 400)
@@ -214,12 +230,20 @@ func mediaAPI(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		mu.Lock()
+		if in.Only {
+			json.NewEncoder(w).Encode(map[string]string{"dir": in.Dir})
+			mu.Unlock()
+			return
+		}
 		if in.Dir != "" || !in.Pick {
 			folders[in.Kind] = in.Dir
 			writeJSON("carpetas.json", folders)
-			if in.Kind == "music" {
+			switch in.Kind {
+			case "music":
 				setTrack(0)
-			} else {
+			case "sounds":
+				live.Sounds = soundList()
+			default:
 				setPhoto(0)
 				schedulePhoto()
 			}
@@ -230,6 +254,9 @@ func mediaAPI(w http.ResponseWriter, r *http.Request) {
 	mu.Lock()
 	defer mu.Unlock()
 	out := map[string]any{}
+	column := columnImages // acá se muestran las carpetas generales
+	columnImages = ""
+	defer func() { columnImages = column }()
 	for k := range mediaExts {
 		out[k] = map[string]any{"dir": folders[k], "count": len(mediaList(k))}
 	}
@@ -240,7 +267,7 @@ func mediaAPI(w http.ResponseWriter, r *http.Request) {
 func folderFile(w http.ResponseWriter, r *http.Request) {
 	kind, name, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/folder/"), "/")
 	mu.Lock()
-	dir, list := folders[kind], []string{}
+	dir, list := folderOf(kind), []string{}
 	if mediaExts[kind] != nil {
 		list = mediaList(kind)
 	}

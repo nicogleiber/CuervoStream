@@ -448,6 +448,8 @@ function makeScreen(stage, f, before) {
         n.src = mediaSrc;
       }
     }
+    const clipBg = media.querySelector('video'); // en modo liviano el fondo queda quieto
+    if (clipBg) show.lite ? clipBg.pause() : clipBg.play().catch(() => {});
     back.hidden = !!mediaSrc; shade.hidden = !mediaSrc;
     const photo = s.images && show.photo ? '/folder/images/' + encodeURIComponent(show.photo) : '';
     body.classList.toggle('split', !!photo); side.hidden = !photo;
@@ -472,4 +474,36 @@ function makeScreen(stage, f, before) {
     }
   }
   return { root, update };
+}
+
+// Modo liviano: el mismo programa sin movimientos decorativos (las entradas y salidas quedan).
+const still = p => ({ ...p,
+  thirds: p.thirds.map(t => ({ ...t, idle: 'nada' })),
+  logos: { ...p.logos, canal: { ...p.logos.canal, idle: 'nada', fx: 'nada' }, programa: { ...p.logos.programa, idle: 'nada', fx: 'nada' } } });
+
+/* ---------- momentos, columnas y escaleta ---------- */
+const newMoment = (name, extra = {}) => ({
+  id: uid(), name, kind: 'momento', els: { logos: 'on', clock: 'on', ticker: 'off', social: '', badge: '' },
+  third: '', screen: '', layout: 'off', guests: [], sound: '', photos: false, images: '', videos: '', notes: '', thirds: [], ...extra
+});
+function newProgram(p) {
+  const first = p.thirds[0]?.id || '';
+  const momentos = [
+    newMoment('Previa', { screen: 'previa', layout: '' }),
+    newMoment('Arranque', { third: first, sound: 'cortina-entrada' }),
+    newMoment('Charla', { third: first }),
+    newMoment('Entrevista', { third: first, layout: 'grande', guests: ['s1'] }),
+    newMoment('Columna', { kind: 'columna', third: first, thirds: first ? [first] : [], sound: 'cortina-entrada' }),
+    newMoment('Pausa', { screen: 'pausa', layout: '' }),
+    newMoment('Cierre', { screen: 'cierre', layout: '', sound: 'cortina-salida' })
+  ];
+  const rundown = [0, 1, 2, 5, 6].map(i => ({ id: uid(), momento: momentos[i].id }));
+  return { momentos, rundown };
+}
+// Completa lo que le falte a un programa guardado con una versión anterior. Devuelve true si agregó algo.
+function withProgram(p) {
+  if (p.momentos && p.screen) return false;
+  if (!p.momentos) Object.assign(p, newProgram(p));
+  p.screen = screenOf(p);
+  return true;
 }

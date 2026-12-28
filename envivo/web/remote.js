@@ -14,7 +14,7 @@ function draw() {
   let title = app.querySelector('h2'), body = app.querySelector('#controls');
   if (!body) { app.textContent = ''; app.className = 'col'; title = make('h2'); body = make('div'); body.id = 'controls'; }
   title.textContent = p.name;
-  liveControls(body, p, live);
+  liveControls(body, p, live, { phone: true });
 }
 function start() {
   const es = new EventSource('/events');

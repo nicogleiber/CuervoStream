@@ -40,7 +40,15 @@ type Live struct {
 	Video  Video  `json:"video"`
 	Screen Screen `json:"screen"`
 	Photo  Photo  `json:"photo"`
-	held   string // zócalo sacado mientras hay video
+	// botonera y escaleta
+	Sounds []Sound         `json:"sounds"`
+	Sfx    Sfx             `json:"sfx"`
+	Moment string          `json:"moment"`
+	Step   string          `json:"step"`
+	Passed map[string]bool `json:"passed"`
+	Check  Check           `json:"check"`
+	Lite   bool            `json:"lite"`
+	held   string          // zócalo sacado mientras hay video
 }
 
 type State struct {
@@ -52,7 +60,7 @@ type State struct {
 var (
 	mu       sync.Mutex
 	state    State
-	live     = Live{Logos: true, Call: newCall(), Screen: Screen{Music: true, Volume: 60}, Photo: Photo{Auto: true, Secs: 8, Fit: "entera"}}
+	live     = Live{Logos: true, Call: newCall(), Screen: Screen{Music: true, Volume: 60}, Photo: Photo{Auto: true, Secs: 8, Fit: "entera"}, Sfx: Sfx{Vol: 80}, Passed: map[string]bool{}}
 	clients  = map[chan []byte]bool{} // true = conectado desde esta PC
 	dataDir  string
 	pin      string
@@ -123,6 +131,9 @@ func act(action, id string, index int, value ...int) {
 		v = value[0]
 	}
 	if callAct(action, id, v) {
+		if action == "guest" && isSlot(id) {
+			guestThird(id)
+		}
 		broadcast()
 		return
 	}
@@ -132,7 +143,7 @@ func act(action, id string, index int, value ...int) {
 			target = t
 		}
 	}
-	if screenAct(action, id, "", "", v) {
+	if screenAct(action, id, "", "", v) || programAct(action, id, v) {
 		return
 	}
 	switch action {
@@ -154,44 +165,21 @@ func act(action, id string, index int, value ...int) {
 		broadcast()
 		return
 	case "hide":
-		live.OnAir = ""
-	case "logos":
-		live.Logos = !live.Logos
-		broadcast()
-		return
-	case "clock", "ticker", "badge", "social":
-		flag := map[string]*bool{"clock": &live.Clock, "ticker": &live.Ticker, "badge": &live.Badge, "social": &live.Social}[action]
+		setThird("")
+	case "logos", "clock", "ticker", "badge", "social":
+		flag := elements()[action]
 		*flag = !*flag
-		broadcast()
-		return
 	case "show", "toggle":
 		if target == nil {
 			return
 		}
 		tid, _ := target["id"].(string)
 		if action == "toggle" && live.OnAir == tid {
-			live.OnAir = ""
-		} else {
-			live.OnAir = tid
+			tid = ""
 		}
+		setThird(tid)
 	default:
 		return
-	}
-	live.Seq++
-	if timer != nil {
-		timer.Stop()
-	}
-	if secs, _ := target["autoHide"].(float64); live.OnAir != "" && secs > 0 {
-		seq := live.Seq
-		timer = time.AfterFunc(time.Duration(secs*float64(time.Second)), func() {
-			mu.Lock()
-			defer mu.Unlock()
-			if live.Seq == seq {
-				live.OnAir = ""
-				live.Seq++
-				broadcast()
-			}
-		})
 	}
 	broadcast()
 }
@@ -265,6 +253,7 @@ func events(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	c := make(chan []byte, 1)
 	mu.Lock()
+	live.Sounds, live.Check = soundList(), readCheck() // por si cambiaron los archivos
 	clients[c] = isLocal(r)
 	c <- snapshot(isLocal(r))
 	mu.Unlock()
@@ -495,6 +484,7 @@ func main() {
 		os.Remove(filepath.Join(dataDir, f))
 	}
 	loadFolders()
+	loadProgram()
 	writeMute(false) // si se cerró con la pantalla puesta, los micrófonos vuelven
 	if b, err := os.ReadFile(filepath.Join(dataDir, "datos.json")); err == nil {
 		if err := json.Unmarshal(b, &state); err != nil {
@@ -549,6 +539,7 @@ func main() {
 	}
 	go hotkeys()
 	go watchPresence()
+	go watchChecks()
 	panel := "http://localhost:" + port + "/panel"
 	fmt.Println("EnVivo está funcionando. No cierres esta ventana mientras transmitís.")
 	fmt.Println("Panel:   ", panel)

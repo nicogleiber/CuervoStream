@@ -106,3 +106,17 @@ body.ui.app.live{grid-template-columns:minmax(0,1fr)}
   .rail{overflow-x:auto}
 }
 @media(max-width:480px){.ui .rail button{font-size:10px;padding:4px 1px}}
+
+/* Color: muestra y código #HEX */
+.app label>input.hex{width:96px;flex:none;font-family:ui-monospace,Consolas,monospace;padding:6px 8px;text-transform:uppercase}
+/* Vista simple: sin vista previa, las tarjetas ocupan todo y se reparten en columnas. */
+.live.simple .work{display:block;overflow:auto}
+.live.simple .tools,.live.simple .canvas{display:none}
+.live.simple .deck{display:block;columns:320px;column-gap:12px;overflow:visible;padding:0}
+.live.simple .deck>*{break-inside:avoid;margin-bottom:12px}
+@media(max-width:600px){.live.simple .deck{columns:auto;padding:12px 12px 150px}}
+/* Escaleta */
+.item.drag{cursor:grab;border:1px solid var(--line);border-radius:8px;padding:4px 6px;background:var(--muted)}
+.item.drag.over{border-color:var(--accent);border-style:dashed}
+.item.drag .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.grip{color:var(--dim)}

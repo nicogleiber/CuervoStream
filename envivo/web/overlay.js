@@ -35,13 +35,15 @@ setInterval(() => {
   if (connected.size) report([...connected]);
 }, 3000);
 listen(async ({ state, live: real }) => {
-  const p = state.profiles.find(x => x.id === state.active);
+  let p = state.profiles.find(x => x.id === state.active);
   if (!p) return;
+  stage.classList.toggle('lite', !!real.lite);
+  if (real.lite) p = still(p);
   // Con la pantalla al aire se ven solo los elementos que ella pide.
   let live = real;
   const sc = real.screen, opt = screenOf(p);
   if (sc?.on) live = { ...real, onAir: '', badge: false, clock: false, logos: opt.logos, social: opt.social, ticker: opt.ticker };
-  screen.update(p, sc?.on ? { title: sc.title, sub: sc.sub, until: sc.until, song: sc.music ? sc.song : '', photo: real.photo?.file, fit: real.photo?.fit } : null);
+  screen.update(p, sc?.on ? { title: sc.title, sub: sc.sub, until: sc.until, song: sc.music ? sc.song : '', photo: real.photo?.file, fit: real.photo?.fit, lite: real.lite } : null);
   if (state.rev !== rev) { rev = state.rev; document.getElementById('fonts').href = '/fonts/all.css?' + rev; }
   const lk = JSON.stringify([p.logos, live.logos, p.shape, p.safe]);
   useGeneral(p);
