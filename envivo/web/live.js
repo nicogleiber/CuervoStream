@@ -5,6 +5,7 @@ const sendLive = body => fetch('/api/live', { method: 'POST', body: JSON.stringi
 const pending = new Map(); // textos escritos que todavía no se mandaron
 const clip = { link: '', loop: false, mute: false, hideThird: true, error: '' }; // lo elegido para el próximo video
 let tickerTimer = null, tickerDraft = null, editThird = null;
+const show = { preset: null, title: null, sub: null, minutes: 0, timed: false }; // lo elegido para la pantalla
 function sendTicker(text) {
   tickerDraft = text; clearTimeout(tickerTimer);
   tickerTimer = setTimeout(() => sendLive({ action: 'ticker-text', text }).then(() => { if (tickerDraft === text) tickerDraft = null; }).catch(() => {}), 700);
@@ -36,12 +37,61 @@ function liveControls(root, p, live, { texts = true } = {}) {
   tick.value = tickerDraft ?? p.extras?.ticker?.text ?? '';
   tick.oninput = () => sendTicker(tick.value);
 
-  const v = section('Video'), on = live.video?.on;
-  const places = make('div', '', 'lv-grid', v);
-  for (const [k, name] of [['lado', 'Al costado'], ['mitades', 'Mitad y mitad'], ['chico', 'Video en cuadro'], ['grande', 'Video grande']]) {
-    const sel = (live.video?.layout || 'lado') === k;
-    button(places, 'v' + k, name, sel ? 'sel' : '', () => sendLive({ action: 'video-layout', id: k })).setAttribute('aria-pressed', sel);
-  }
+  const layoutButtons = (parent, prefix) => {
+    const places = make('div', '', 'lv-grid', parent);
+    for (const [k, name] of [['lado', 'Al costado'], ['mitades', 'Mitad y mitad'], ['chico', 'En cuadro'], ['grande', 'Grande']]) {
+      const sel = (live.video?.layout || 'lado') === k;
+      button(places, prefix + k, name, sel ? 'sel' : '', () => sendLive({ action: 'video-layout', id: k })).setAttribute('aria-pressed', sel);
+    }
+  };
+  const field = (parent, key, label, value, set, type = 'text') => {
+    const l = make('label', '', 'lv-field', parent); make('span', label, '', l);
+    const i = make('input', '', '', l); i.type = type; i.dataset.key = key; i.value = value; i.oninput = () => set(i.value);
+    return i;
+  };
+
+  // Pantalla de previa, pausa y cierre.
+  const sc = live.screen || {}, cfgScreen = screenOf(p), ps = section('Pantalla');
+  const chosen = show.preset ?? (sc.on ? sc.preset : null);
+  const preset = cfgScreen.texts.find(t => t.id === chosen) || cfgScreen.texts[0] || { id: '', title: '', sub: '' };
+  // Con la pantalla puesta se muestra lo que está al aire.
+  const air = sc.on && sc.preset === preset.id, title = show.title ?? (air ? sc.title : preset.title), subtitle = show.sub ?? (air ? sc.sub : preset.sub);
+  const pg = make('div', '', 'lv-grid', ps);
+  for (const t of cfgScreen.texts) button(pg, 'p' + t.id, t.name || 'Sin nombre', preset.id === t.id ? 'sel' : '', () => { Object.assign(show, { preset: t.id, title: null, sub: null }); liveControls(root, p, live, { texts }); }).setAttribute('aria-pressed', preset.id === t.id);
+  field(ps, 'sctitle', 'Título', title, x => { show.title = x; });
+  field(ps, 'scsub', 'Texto de abajo', subtitle, x => { show.sub = x; });
+  const min = field(ps, 'scmin', 'Cuenta regresiva (minutos, 0 = sin cuenta)', show.minutes, x => { show.minutes = x; show.timed = true; }, 'number'); min.min = 0; min.max = 600;
+  // Al actualizar solo se reinicia la cuenta si se cambiaron los minutos.
+  const putScreen = () => { sendLive({ action: 'screen', id: preset.id, text: show.title ?? title, sub: show.sub ?? subtitle, value: sc.on && !show.timed ? -1 : Math.round(+show.minutes) || 0 }); show.timed = false; };
+  const sg = make('div', '', 'lv-grid', ps);
+  button(sg, 'sgo', sc.on ? 'Actualizar pantalla' : 'Poner pantalla', '', putScreen);
+  if (sc.on) button(sg, 'soff', 'Quitar pantalla · AL AIRE', 'on', () => sendLive({ action: 'screen-off' }));
+  make('small', sc.on ? 'Tus micrófonos y los invitados están silenciados.' : 'Al ponerla se silencian tus micrófonos y los invitados.', '', ps);
+  make('strong', sc.song ? 'Música: ' + songName(sc.song) : 'Música: elegí una carpeta en Configuración > Pantallas', '', ps);
+  const mg = make('div', '', 'lv-grid', ps);
+  button(mg, 'mprev', 'Tema anterior', '', () => sendLive({ action: 'music-prev' }));
+  button(mg, 'mnext', 'Tema siguiente', '', () => sendLive({ action: 'music-next' }));
+  button(mg, 'mon', sc.music ? 'Música: sí' : 'Música: no', sc.music ? 'sel' : '', () => sendLive({ action: 'music' })).setAttribute('aria-pressed', !!sc.music);
+  const vol = make('input', '', '', ps); vol.type = 'range'; vol.min = 0; vol.max = 100; vol.value = sc.volume ?? 60; vol.dataset.key = 'mvol';
+  vol.setAttribute('aria-label', 'Volumen de la música'); vol.onchange = () => sendLive({ action: 'music-vol', value: +vol.value });
+
+  // Imágenes de la carpeta en pantalla partida.
+  const ph = live.photo || {}, fotos = live.video?.on && live.video.kind === 'foto', is = section('Imágenes');
+  const ig = make('div', '', 'lv-grid', is);
+  toggle(ig, 'photos', fotos ? 'Quitar imágenes' : 'Sacar imágenes', fotos, () => sendLive({ action: 'photos' }));
+  layoutButtons(is, 'i');
+  make('small', ph.count ? `${ph.index + 1} de ${ph.count} · ${ph.file}` : 'Elegí una carpeta en Configuración > Pantallas.', '', is);
+  const ng = make('div', '', 'lv-grid', is);
+  button(ng, 'iprev', 'Anterior', '', () => sendLive({ action: 'photo-prev' }));
+  button(ng, 'inext', 'Siguiente', '', () => sendLive({ action: 'photo-next' }));
+  button(ng, 'iauto', ph.auto ? 'Pasan solas' : 'Pasan a mano', ph.auto ? 'sel' : '', () => sendLive({ action: 'photo-auto' })).setAttribute('aria-pressed', !!ph.auto);
+  button(ng, 'ifit', ph.fit === 'llenar' ? 'Llenan el cuadro' : 'Se ven enteras', '', () => sendLive({ action: 'photo-fit' }));
+  button(ng, 'iframe', 'Fondo y marcos', live.video?.frame ? 'sel' : '', () => sendLive({ action: 'video-frame' })).setAttribute('aria-pressed', !!live.video?.frame);
+  const secs = field(is, 'isecs', 'Segundos por imagen', ph.secs || 8, () => {}, 'number'); secs.min = 2; secs.max = 600;
+  secs.onchange = () => sendLive({ action: 'photo-secs', value: Math.round(+secs.value) });
+
+  const v = section('Video'), on = live.video?.on && live.video.kind !== 'foto';
+  layoutButtons(v, 'v');
   const link = make('input', '', '', v); link.type = 'text'; link.dataset.key = 'link'; link.value = clip.link;
   link.placeholder = 'Enlace de Short, TikTok o Reel'; link.setAttribute('aria-label', 'Enlace del video');
   link.oninput = () => { clip.link = link.value; };

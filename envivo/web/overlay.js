@@ -7,10 +7,13 @@ let box = null, boxKey = '', shown = null, logoKey = '', logosOn = null, clearLo
 // Invitados: la salida horizontal además acomoda tu cámara y avisa quién está conectado.
 let last = null;
 const call = makeCall(stage, f, { live: true });
+const screen = makeScreen(stage, f, call.root.nextSibling);
 const connected = new Set();
 function drawCall({ p, live }) {
-  const video = f === 'h' && live.video?.on ? live.video.layout || 'lado' : '';
-  const { host } = call.update(p, live.call, video, !!live.video?.frame);
+  const video = f === 'h' && live.video?.on && !live.screen?.on ? live.video.layout || 'lado' : '';
+  // Con la pantalla puesta los invitados no se escuchan.
+  const c = live.screen?.on ? { ...live.call, mute: { s1: true, s2: true, s3: true } } : live.call;
+  const { host } = call.update(p, c, video, !!live.video?.frame, live.video?.kind === 'foto');
   if (f === 'h') sendCamera(p.call || newCallCfg(), host, !!video);
 }
 const report = (on, off = []) => post('/api/presence', { on, off }).catch(() => {});
@@ -31,9 +34,14 @@ setInterval(() => {
   for (const id of [...connected]) if (!call.root.querySelector(`iframe[data-slot="${id}"]`)) connected.delete(id);
   if (connected.size) report([...connected]);
 }, 3000);
-listen(async ({ state, live }) => {
+listen(async ({ state, live: real }) => {
   const p = state.profiles.find(x => x.id === state.active);
   if (!p) return;
+  // Con la pantalla al aire se ven solo los elementos que ella pide.
+  let live = real;
+  const sc = real.screen, opt = screenOf(p);
+  if (sc?.on) live = { ...real, onAir: '', badge: false, clock: false, logos: opt.logos, social: opt.social, ticker: opt.ticker };
+  screen.update(p, sc?.on ? { title: sc.title, sub: sc.sub, until: sc.until, song: sc.music ? sc.song : '', photo: real.photo?.file, fit: real.photo?.fit } : null);
   if (state.rev !== rev) { rev = state.rev; document.getElementById('fonts').href = '/fonts/all.css?' + rev; }
   const lk = JSON.stringify([p.logos, live.logos, p.shape, p.safe]);
   useGeneral(p);

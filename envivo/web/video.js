@@ -34,10 +34,56 @@ function fit(box, kind) {
     : { width: '100%', height: '100%', left: 0, top: 0 });
 }
 const SLIDE = { duration: 600, easing: 'cubic-bezier(.65,0,.35,1)' };
+
+// Imágenes de la carpeta: enteras sobre ellas mismas difuminadas, o llenando el cuadro.
+let photoFile = '';
+function showPhoto(p, fresh, at) {
+  if (fresh) {
+    seq = video.seq; frame = null; photoFile = ''; crop.textContent = '';
+    box.style.transition = 'none'; void box.offsetWidth; box.style.transition = '';
+    box.animate([{ translate: (1920 - at.x) + 'px 0' }, { translate: '0 0' }], SLIDE);
+  }
+  Object.assign(crop.style, { left: 0, top: 0, width: '100%', height: '100%' });
+  box.classList.toggle('fill', p.fit === 'llenar');
+  if (p.file === photoFile) return;
+  photoFile = p.file;
+  const old = [...crop.children];
+  if (!p.file) { crop.textContent = ''; return; }
+  const slide = document.createElement('div'), url = '/folder/images/' + encodeURIComponent(p.file);
+  slide.className = 'photo';
+  for (const cls of ['soft', 'sharp']) { const i = document.createElement('img'); i.className = cls; i.src = url; slide.append(i); }
+  crop.append(slide);
+  slide.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 600 }).finished.then(() => old.forEach(o => o.remove()), () => {});
+}
+
+// La música de la pantalla suena acá, así sale por la transmisión.
+const player = new Audio();
+let trackSeq = -1, fade = 0;
+function music(s) {
+  const on = s.on && s.music && s.song;
+  if (on && s.trackSeq !== trackSeq) {
+    trackSeq = s.trackSeq;
+    player.src = '/folder/music/' + encodeURIComponent(s.song);
+    player.volume = 0;
+  }
+  clearInterval(fade);
+  const goal = on ? s.volume / 100 : 0;
+  if (on) player.play().catch(() => {});
+  fade = setInterval(() => {
+    const d = goal - player.volume;
+    player.volume = Math.abs(d) < .04 ? goal : player.volume + Math.sign(d) * .04;
+    if (player.volume === goal) { clearInterval(fade); if (!on) player.pause(); }
+  }, 60);
+}
+const nextSong = () => fetch('/api/live', { method: 'POST', body: JSON.stringify({ action: 'music-end', value: trackSeq }) });
+player.onended = nextSong;
+player.onerror = () => setTimeout(nextSong, 3000);
 new EventSource('/events').onmessage = e => {
   const { state, live } = JSON.parse(e.data), v = live.video || {};
   const guests = Object.keys(live.call?.on || {}).some(id => live.call.on[id] && live.call.present[id]);
-  let at = videoBox(v.layout, guests);
+  const foto = v.kind === 'foto';
+  let at = videoBox(v.layout, guests, foto);
+  music(live.screen || {});
   const cfg = state.profiles.find(p => p.id === state.active)?.call;
   const gap = cfg?.gap ?? 24;
   if (v.frame && v.layout !== 'chico') at = inset(at, gap);
@@ -51,6 +97,7 @@ new EventSource('/events').onmessage = e => {
   video = v.on ? v : null;
   box.hidden = !video;
   if (!video) { crop.textContent = ''; frame = null; seq = 0; return; }
+  if (foto) { showPhoto(live.photo || {}, v.seq !== seq, at); return; }
   if (v.seq === seq) return fit(at, v.kind);
   seq = v.seq;
   // Entra desde la derecha, empujando a la cámara. Sin transición: ya está en su lugar.

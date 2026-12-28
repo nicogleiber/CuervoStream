@@ -57,12 +57,17 @@ function layoutTiles(kind, ids, featured, f, gap) {
 }
 
 /* ---------- disposiciones con un video al aire (solo horizontal) ---------- */
-const videoBox = (layout, guests) => layout === 'mitades' ? { x: 960, y: 0, w: 960, h: 1080 }
+// Las imágenes pueden ser apaisadas: sin invitados usan cuadros más anchos que los videos.
+const photoBox = (layout, guests) => layout === 'mitades' ? { x: 960, y: 0, w: 960, h: 1080 }
+  : layout === 'chico' ? { x: 1020, y: 200, w: 840, h: 560 }
+  : layout === 'grande' ? (guests ? { x: 656, y: 0, w: 608, h: 1080 } : { x: 624, y: 0, w: 1296, h: 1080 })
+  : (guests ? { x: 656, y: 0, w: 608, h: 1080 } : { x: 864, y: 0, w: 1056, h: 1080 });
+const videoBox = (layout, guests, photo) => photo ? photoBox(layout, guests) : layout === 'mitades' ? { x: 960, y: 0, w: 960, h: 1080 }
   : layout === 'chico' ? { x: 1400, y: 180, w: 405, h: 720 }
   : { x: layout === 'grande' || guests ? 656 : 1312, y: 0, w: 608, h: 1080 };
 
 // Dónde va cada uno. "ids" empieza por vos; sin invitados es solo ['host'].
-function videoTiles(layout, ids) {
+function videoTiles(layout, ids, photo) {
   const r = (x, y, w, h) => ({ x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h), z: 1 }), alone = ids.length < 2;
   if (layout === 'chico') return alone ? { host: r(0, 0, 1920, 1080) } : layoutTiles('iguales', ids, 'host', 'h', 0);
   const out = {};
@@ -73,7 +78,7 @@ function videoTiles(layout, ids) {
     const h = 1080 / ids.length;
     ids.forEach((id, i) => out[id] = r(0, i * h, 960, h));
   } else {
-    out.host = r(0, 0, alone ? 1312 : 656, 1080);
+    out.host = r(0, 0, alone ? videoBox(layout, false, photo).x : 656, 1080);
     const others = ids.slice(1), h = 1080 / (others.length || 1);
     others.forEach((id, i) => out[id] = r(1264, i * h, 656, h));
   }
@@ -105,14 +110,14 @@ function makeCall(stage, f, opts) {
   let cfgKey = '';
   const tile = id => tiles[id] ||= (() => { const t = el('div', 'tile', root); t.style.opacity = 0; return t; })();
   let latest = null;
-  function update(profile, c, video = false, videoFrame = false) {
+  function update(profile, c, video = false, videoFrame = false, photo = false) {
     // "video" es la disposición elegida cuando hay un video al aire.
     latest = c;
     const conf = profile.call, enabled = !!conf?.enabled && !(f === 'v' && !conf.vertical);
     if (!enabled && opts.live) { Object.keys(tiles).forEach(k => { tiles[k].remove(); delete tiles[k]; }); cfgKey = ''; }
     const cfg = conf || newCallCfg();
     const people = enabled ? participants(cfg, c, !opts.live) : [];
-    const key2 = JSON.stringify([video, videoFrame, enabled, people.map(p => p.id), people.length && [c.layout, c.featured, c.frame]]);
+    const key2 = JSON.stringify([video, photo, videoFrame, enabled, people.map(p => p.id), people.length && [c.layout, c.featured, c.frame]]);
     const moving = opts.live && shownKey !== null && key2 !== shownKey;
     shownKey = key2;
     const key = cfg.room + cfg.password;
@@ -123,8 +128,8 @@ function makeCall(stage, f, opts) {
     // El video tiene su propio "Fondo y marcos", aparte del de los invitados.
     const framed = video ? videoFrame : c.frame;
     if (video) {
-      pos = videoTiles(video, people.length ? people.map(p => p.id) : ['host']);
-      clip = videoBox(video, people.length > 1);
+      pos = videoTiles(video, people.length ? people.map(p => p.id) : ['host'], photo);
+      clip = videoBox(video, people.length > 1, photo);
       if (framed && cfg.gap) {
         const g = cfg.gap, full = video === 'chico' && people.length < 2;
         for (const id in pos) if (!full) pos[id] = inset(pos[id], g);

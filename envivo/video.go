@@ -126,6 +126,9 @@ func videoOn(link string, loop, mute, hideThird bool) error {
 	}
 	mu.Lock()
 	defer mu.Unlock()
+	if live.Screen.On {
+		return errors.New("primero quitá la pantalla")
+	}
 	videoOff()
 	live.Video = Video{On: true, Layout: live.Video.Layout, Frame: live.Video.Frame, Kind: kind, ID: id, Loop: loop, Mute: mute, HideThird: hideThird, Seq: live.Video.Seq + 1}
 	if hideThird && live.OnAir != "" {

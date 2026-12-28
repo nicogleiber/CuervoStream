@@ -351,6 +351,75 @@ static void WatchCall()
 }
 
 // Instagram no arranca solo: el botón "Play" del panel llega acá como un clic sobre el video.
+/* ---------- silencio de micrófonos mientras está la pantalla de previa o pausa ----------
+ * Se anotan en un archivo los que se silenciaron: así vuelven aunque CuervoStream se cierre antes. */
+static void WatchMute()
+{
+	static bool muted = false;
+	obs_data_t *want = obs_data_create_from_json_file(DataFile("silencio.json").c_str());
+	const bool on = want && obs_data_get_bool(want, "on");
+	obs_data_release(want);
+	const std::string store = DataFile("silencio_previo.json");
+
+	if (on && !muted) {
+		muted = true;
+		obs_data_array_t *names = obs_data_array_create();
+		obs_data_t *old = obs_data_create_from_json_file(store.c_str());
+		if (old) {
+			obs_data_array_release(names);
+			names = obs_data_get_array(old, "mics");
+			obs_data_release(old);
+		}
+		obs_enum_sources(
+			[](void *data, obs_source_t *source) {
+				const std::string id = obs_source_get_unversioned_id(source);
+				const bool mic = id == "wasapi_input_capture" ||
+						 (id == "dshow_input" &&
+						  (obs_source_get_output_flags(source) & OBS_SOURCE_AUDIO));
+				if (!mic || obs_source_muted(source))
+					return true;
+				obs_source_set_muted(source, true);
+				obs_data_t *entry = obs_data_create();
+				obs_data_set_string(entry, "name", obs_source_get_name(source));
+				obs_data_array_push_back(static_cast<obs_data_array_t *>(data), entry);
+				obs_data_release(entry);
+				return true;
+			},
+			names);
+		obs_data_t *save = obs_data_create();
+		obs_data_set_array(save, "mics", names);
+		obs_data_save_json(save, store.c_str());
+		obs_data_release(save);
+		obs_data_array_release(names);
+		return;
+	}
+	if (on)
+		return;
+	muted = false;
+	obs_data_t *old = obs_data_create_from_json_file(store.c_str());
+	if (!old)
+		return;
+	obs_data_array_t *names = obs_data_get_array(old, "mics");
+	bool missing = false;
+	for (size_t i = 0; i < obs_data_array_count(names); i++) {
+		obs_data_t *entry = obs_data_array_item(names, i);
+		obs_source_t *source = obs_get_source_by_name(obs_data_get_string(entry, "name"));
+		if (source)
+			obs_source_set_muted(source, false);
+		else
+			missing = true; // todavía no cargó la escena: se reintenta
+		obs_source_release(source);
+		obs_data_release(entry);
+	}
+	obs_data_array_release(names);
+	obs_data_release(old);
+	static int tries = 0;
+	if (!missing || ++tries > 100) {
+		tries = 0;
+		os_unlink(store.c_str());
+	}
+}
+
 static void WatchClick()
 {
 	static long long last = -1;
@@ -650,6 +719,7 @@ static void WatchCamera()
 		}
 		WatchCall();
 		WatchClick();
+		WatchMute();
 		if (ticks++ % 10 == 0)
 			ListDevices();
 	});

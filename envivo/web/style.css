@@ -126,3 +126,57 @@ label{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .lv-error{color:#ff8f8f}.lv-error:empty{display:none}
 .ui .lv textarea{background:#07070d;border:1px solid #2c2c47;border-radius:8px;color:#f8fafc;font-size:16px}
 .ui .lv label.lv-check{justify-content:flex-start}
+
+/* Pantalla de previa, pausa y cierre. Los fondos animados son solo CSS. */
+.scr,.scr-back,.scr-media,.scr-shade,.scr-body{position:absolute;inset:0;overflow:hidden}
+.scr[hidden],.scr [hidden]{display:none!important}
+.scr{background:var(--bg);color:var(--fg)}
+.scr-back i{position:absolute;display:block}
+.scr-media img,.scr-media video{width:100%;height:100%;object-fit:cover}
+.scr-shade{background:#0007}
+.scr-body{display:flex;align-items:center;padding:220px 120px 170px;gap:80px}
+.scr-main{flex:1;min-width:0;text-align:center;display:flex;flex-direction:column;align-items:center;gap:28px}
+.scr-main h1{margin:0;font-size:128px;line-height:1.05;text-wrap:balance;max-width:100%;overflow-wrap:break-word;text-shadow:0 4px 24px #0008}
+.scr-main p{margin:0;font-size:48px;line-height:1.3;opacity:.92;text-shadow:0 2px 12px #0009}
+.scr-count{font-size:110px;font-weight:700;font-variant-numeric:tabular-nums;border-bottom:8px solid var(--ac);padding:0 24px}
+.scr-count.done{font-size:64px}
+.scr-side{position:relative;width:800px;height:600px;flex:none;border:6px solid var(--ac);background:#0006;box-shadow:0 24px 60px #0009}
+.scr-side img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.scr-side.fill img{object-fit:cover}
+.scr-body.split .scr-main h1{font-size:96px}
+.scr-song{position:absolute;left:96px;bottom:96px;display:flex;align-items:flex-end;gap:6px;height:44px;font:600 30px Arial,sans-serif;text-shadow:0 2px 8px #000}
+.scr-song i{width:8px;background:var(--ac);height:40%;animation:eq 1s ease-in-out infinite}
+.scr-song i:nth-child(2){animation-delay:-.6s}.scr-song i:nth-child(3){animation-delay:-.3s}
+.scr-song span{margin-left:16px;line-height:44px;max-width:900px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.scr.v .scr-body{flex-direction:column;justify-content:center;padding:200px 70px 360px;gap:60px}
+.scr.v .scr-main{flex:none;width:100%}
+.scr.v h1{font-size:104px}.scr.v .scr-side{width:900px;height:680px}
+.scr.v .scr-song{left:70px;right:70px;width:auto;bottom:260px;justify-content:center}
+@keyframes eq{50%{height:100%}}
+@keyframes slide-x{to{translate:240px 0}}
+@keyframes drift{50%{translate:120px -90px;scale:1.2}}
+@keyframes spin{to{rotate:1turn}}
+.scr-noticiero .fx1{left:0;right:0;bottom:0;height:34%;background:linear-gradient(var(--ac),color-mix(in srgb,var(--ac) 60%,#000));clip-path:polygon(0 62%,100% 30%,100% 100%,0 100%)}
+.scr-noticiero .fx2{inset:0 -240px;background:repeating-linear-gradient(115deg,#ffffff0b 0 60px,transparent 60px 240px);animation:slide-x 9s linear infinite}
+.scr-noticiero .fx3{left:0;top:0;width:100%;height:14px;background:var(--ac)}
+.scr-neon .fx1,.scr-neon .fx2{width:900px;height:900px;border-radius:50%;background:radial-gradient(var(--ac),transparent 65%);opacity:.45;left:-200px;top:-260px;animation:drift 14s ease-in-out infinite}
+.scr-neon .fx2{background:radial-gradient(#22d3ee,transparent 65%);left:auto;top:auto;right:-240px;bottom:-320px;animation-delay:-7s}
+.scr-neon .fx3{inset:56px;border:4px solid var(--ac);border-radius:36px;box-shadow:0 0 40px var(--ac),inset 0 0 40px var(--ac)}
+.scr-neon h1{text-shadow:0 0 18px var(--ac),0 0 60px var(--ac)}
+.scr-cancha .fx1{inset:0 -240px;background:repeating-linear-gradient(90deg,var(--bg) 0 120px,var(--ac) 120px 240px);opacity:.85;animation:slide-x 7s linear infinite}
+.scr-cancha .fx2{inset:0;background:radial-gradient(ellipse at center,#000a,#0003 60%,#000a)}
+.scr-cancha .fx3{left:-10%;right:-10%;bottom:70px;height:8px;background:#fff;rotate:-3deg;opacity:.8}
+.scr-cancha h1{text-transform:uppercase;letter-spacing:.02em;font-style:italic}
+.scr-tecno .fx1{inset:-240px;background:linear-gradient(#ffffff12 2px,transparent 2px) 0 0/80px 80px,linear-gradient(90deg,#ffffff12 2px,transparent 2px) 0 0/80px 80px;animation:slide-x 12s linear infinite}
+.scr-tecno .fx2{inset:-240px;background:radial-gradient(circle,var(--ac) 0 3px,transparent 4px) 0 0/240px 160px;opacity:.55;animation:slide-x 6s linear infinite reverse}
+.scr-tecno .fx3{inset:0;background:radial-gradient(ellipse at center,transparent 30%,var(--bg) 90%)}
+.scr-tecno .scr-count{border:3px solid var(--ac);border-radius:12px;box-shadow:0 0 30px var(--ac)}
+.scr-vinilo .fx1{width:940px;height:940px;left:-330px;top:70px;border-radius:50%;background:radial-gradient(circle,var(--ac) 0 140px,transparent 141px),repeating-radial-gradient(circle,#0b0b0b 0 6px,#1d1d1d 7px 9px);box-shadow:0 30px 80px #000a;animation:spin 8s linear infinite}
+.scr-vinilo .fx2{width:940px;height:940px;left:-330px;top:70px;border-radius:50%;background:conic-gradient(from 30deg,transparent,#ffffff22,transparent 25%,transparent 50%,#ffffff18,transparent 75%)}
+.scr-vinilo .fx3{right:0;top:0;bottom:0;width:60%;background:radial-gradient(ellipse at right,color-mix(in srgb,var(--ac) 30%,transparent),transparent 70%)}
+.scr-vinilo .scr-body:not(.split){padding-left:660px}
+.scr-vinilo.v .scr-body{padding-left:70px}.scr-vinilo.v .fx1,.scr-vinilo.v .fx2{top:auto;bottom:-520px;left:70px}
+.scr-noche .fx1,.scr-noche .fx2{inset:0;background:radial-gradient(circle at 20% 70%,color-mix(in srgb,var(--ac) 55%,transparent),transparent 40%),radial-gradient(circle at 80% 25%,#818cf877,transparent 42%);animation:drift 18s ease-in-out infinite}
+.scr-noche .fx2{background:radial-gradient(circle,#fff 0 2px,transparent 3px) 0 0/310px 230px,radial-gradient(circle,#fff8 0 1px,transparent 2px) 90px 60px/170px 190px;animation:eq-fade 5s ease-in-out infinite}
+@keyframes eq-fade{50%{opacity:.35}}
+.lv-field{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#a3a8c3}.ui .lv input[type=number]{width:100%;min-height:44px;font-size:16px;padding:8px 12px;background:#07070d;border:1px solid #2c2c47;border-radius:8px;color:#f8fafc}.lv strong{display:block;overflow-wrap:anywhere}

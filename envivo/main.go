@@ -38,6 +38,8 @@ type Live struct {
 	Social bool   `json:"social"`
 	Call   Call   `json:"call"`
 	Video  Video  `json:"video"`
+	Screen Screen `json:"screen"`
+	Photo  Photo  `json:"photo"`
 	held   string // zócalo sacado mientras hay video
 }
 
@@ -50,7 +52,7 @@ type State struct {
 var (
 	mu       sync.Mutex
 	state    State
-	live     = Live{Logos: true, Call: newCall()}
+	live     = Live{Logos: true, Call: newCall(), Screen: Screen{Music: true, Volume: 60}, Photo: Photo{Auto: true, Secs: 8, Fit: "entera"}}
 	clients  = map[chan []byte]bool{} // true = conectado desde esta PC
 	dataDir  string
 	pin      string
@@ -129,6 +131,9 @@ func act(action, id string, index int, value ...int) {
 		if (id != "" && t["id"] == id) || (id == "" && i == index) {
 			target = t
 		}
+	}
+	if screenAct(action, id, "", "", v) {
+		return
 	}
 	switch action {
 	case "video-layout":
@@ -225,7 +230,7 @@ func guard(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "no-cache")
 		p := r.URL.Path
-		open := p == "/remote" || p == "/remote.js" || p == "/live.js" || p == "/style.css" || p == "/api/login"
+		open := p == "/remote" || p == "/remote.js" || p == "/live.js" || p == "/common.js" || p == "/style.css" || p == "/api/login"
 		if !isLocal(r) {
 			switch {
 			case p == "/remote":
@@ -313,6 +318,7 @@ func liveAPI(w http.ResponseWriter, r *http.Request) {
 		Text       string
 		Loop, Mute bool
 		HideThird  bool
+		Sub        string
 	}
 	if r.Method != "POST" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&in) != nil {
 		http.Error(w, "pedido inválido", 400)
@@ -326,6 +332,10 @@ func liveAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	var err error
 	switch in.Action {
+	case "screen":
+		mu.Lock()
+		screenAct("screen", in.ID, in.Text, in.Sub, in.Value)
+		mu.Unlock()
 	case "ticker-text":
 		err = setTicker(in.Text)
 	case "video":
@@ -396,17 +406,21 @@ func login(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{Name: "pin", Value: pin, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 86400 * 30})
 }
 
-var imageExt = map[string]bool{".svg": true, ".png": true, ".jpg": true, ".jpeg": true, ".webp": true}
+var imageExt = map[string]bool{".svg": true, ".png": true, ".jpg": true, ".jpeg": true, ".webp": true, ".mp4": true, ".webm": true}
 
 func upload(w http.ResponseWriter, r *http.Request) {
 	ext := strings.ToLower(filepath.Ext(r.URL.Query().Get("name")))
 	if r.Method != "POST" || !imageExt[ext] {
-		http.Error(w, "usá SVG, PNG, JPG o WebP", 400)
+		http.Error(w, "usá SVG, PNG, JPG, WebP, MP4 o WebM", 400)
 		return
 	}
-	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8<<20))
+	limit := int64(8 << 20)
+	if ext == ".mp4" || ext == ".webm" { // fondos animados propios
+		limit = 100 << 20
+	}
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err != nil {
-		http.Error(w, "archivo de más de 8 MB", 400)
+		http.Error(w, "archivo demasiado grande (8 MB las imágenes, 100 MB los videos)", 400)
 		return
 	}
 	n, _ := rand.Int(rand.Reader, big.NewInt(1<<62))
@@ -480,6 +494,8 @@ func main() {
 	for _, f := range []string{"camara.json", "llamada.json", "clic.json"} { // al abrir no hay videollamada
 		os.Remove(filepath.Join(dataDir, f))
 	}
+	loadFolders()
+	writeMute(false) // si se cerró con la pantalla puesta, los micrófonos vuelven
 	if b, err := os.ReadFile(filepath.Join(dataDir, "datos.json")); err == nil {
 		if err := json.Unmarshal(b, &state); err != nil {
 			fmt.Println("datos.json está dañado, no lo toco:", err)
@@ -511,6 +527,8 @@ func main() {
 	mux.HandleFunc("/api/camera", camera)
 	mux.HandleFunc("/api/call", hostCall)
 	mux.HandleFunc("/api/upload", upload)
+	mux.HandleFunc("/api/folders", mediaAPI)
+	mux.HandleFunc("/folder/", folderFile)
 	mux.HandleFunc("/api/info", func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"pin": pin, "urls": lanURLs(), "cameras": cameraList(), "mics": micList(), "oncall": onCall(), "callstate": readDevices().Llamada, "visitors": visitorList()})
 	})

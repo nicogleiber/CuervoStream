@@ -9,6 +9,7 @@ const third = () => profile().thirds.find(t => t.id === sel) || profile().thirds
 const complete = p => withCall(withExtras(p));
 
 const ICONS = {
+  pantallas: '<rect x="2" y="4" width="20" height="14" rx="2"/><path d="M10 8v6M14 8v6M8 22h8"/>',
   estilos: '<path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.500-2s0-2.500 2-2.500H18a3 3 0 0 0 3-3C21 7 17 3 12 3z"/><circle cx="7.500" cy="11" r="1"/><circle cx="11" cy="7.500" r="1"/><circle cx="15.500" cy="8.500" r="1"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
   back: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
@@ -24,11 +25,12 @@ const ICONS = {
   link: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>',
   play: '<path d="M7 5l12 7-12 7z"/>'
 };
-const TABS = { estilos: 'Estilos', zocalos: 'Zócalo', logos: 'Logos', reloj: 'Reloj y QR', carteles: 'Carteles', invitados: 'Invitados', ajustes: 'Ajustes' };
+const TABS = { estilos: 'Estilos', zocalos: 'Zócalo', logos: 'Logos', reloj: 'Reloj y QR', carteles: 'Carteles', pantallas: 'Pantallas', invitados: 'Invitados', ajustes: 'Ajustes' };
 // Paneles con más de un elemento: primero se elige cuál.
 const ITEMS = { logos: { canal: 'Canal', programa: 'Programa' }, reloj: { clock: 'Reloj y temperatura', social: 'Redes y QR' }, carteles: { badge: 'EN VIVO', ticker: 'Cinta' } };
 const P = { tamano: 'Tamaño', color: 'Color', tipo: 'Tipografía', forma: 'Forma', posicion: 'Alineación' };
 const PROPS = {
+  pantallas: { plantilla: 'Plantilla', texto: 'Textos', color: 'Colores y letra', extras: 'Qué muestra', carpetas: 'Carpetas' },
   zocalos: { texto: 'Texto', ...P, animacion: 'Animación' },
   logos: { archivo: 'Archivo', tamano: P.tamano, forma: P.forma, posicion: P.posicion, animacion: 'Animación' },
   reloj: { contenido: 'Texto', ...P },
@@ -227,9 +229,18 @@ function drawPreview() {
     const c = all ? { ...live.call, layout: live.call.layout === 'off' ? 'iguales' : live.call.layout, on: { s1: true, s2: true, s3: true } } : live.call;
     makeCall(stage, fmt, { live: false }).update(p, all ? c : { ...c, present: live.call.present });
   }
-  clearLogos = seen.logos ? renderLogos(stage, p.logos, fmt) : () => {};
-  renderExtras(stage, p, seen, fmt);
-  const onAir = p.thirds.find(t => t.id === live.onAir), shown = all ? third() : onAir;
+  // La pantalla se ve en su pestaña, o si está al aire.
+  const editing = mode === 'config' && tab === 'pantallas', sc = live.screen || {};
+  let drawn = seen;
+  if (editing || (sc.on && !all)) {
+    const o = screenOf(p), t = o.texts.find(x => x.id === screenSample) || o.texts[0] || {};
+    drawn = { ...seen, onAir: '', badge: false, clock: false, logos: o.logos, social: o.social, ticker: o.ticker };
+    makeScreen(stage, fmt).update(p, sc.on && !editing ? { title: sc.title, sub: sc.sub, until: sc.until, song: sc.music ? sc.song : '', photo: live.photo?.file, fit: live.photo?.fit }
+      : { title: t.title || '', sub: t.sub || '', until: Date.now() + 300500, song: 'Nombre del tema', photo: live.photo?.file, fit: live.photo?.fit });
+  }
+  clearLogos = drawn.logos ? renderLogos(stage, p.logos, fmt) : () => {};
+  renderExtras(stage, p, drawn, fmt);
+  const onAir = p.thirds.find(t => t.id === drawn.onAir), shown = editing || (sc.on && !all) ? null : all ? third() : onAir;
   pbox = shown ? renderThird(stage, shown, fmt) : null;
   if (safeOn && mode === 'config') { const a = area(fmt); Object.assign(el('div', 'safe', stage).style, { left: a.x + 'px', right: a.x + 'px', top: a.top + 'px', bottom: a.bottom + 'px' }); }
   drawTools();
@@ -276,7 +287,7 @@ function drawInspector() {
     const b = button(tabs, name, () => { prop[tab] = k; drawInspector(); });
     b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', current() === k);
   }
-  ({ estilos: panelLooks, zocalos: panelThirds, logos: panelLogos, reloj: panelExtra, carteles: panelExtra, invitados: panelGuests, ajustes: panelSettings })[tab](body, head);
+  ({ estilos: panelLooks, zocalos: panelThirds, logos: panelLogos, reloj: panelExtra, carteles: panelExtra, pantallas: panelScreens, invitados: panelGuests, ajustes: panelSettings })[tab](body, head);
   $('room').hidden = !(tab === 'invitados' && current() === 'mensajes' && profile().call.enabled);
   if (!$('room').hidden) drawRoom(profile().call);
   head.parentElement.scrollTop = scroll;
@@ -571,6 +582,79 @@ function drawRoom(cfg) {
     director.src = VDO + '?' + new URLSearchParams({ director: profile().call.room, password: profile().call.password }) + '&noaudio';
   });
 }
+let screenSample = 'previa'; // qué texto se ve en la vista previa
+function panelScreens(body) {
+  const p = profile(), o = p.screen = screenOf(p), s = current(), def = SCREENS[o.template] || SCREENS.noticiero;
+  const g = group(body);
+  if (s === 'plantilla') {
+    const grid = el('div', 'looks', g);
+    for (const [k, [name, font, bg, accent, fg]] of Object.entries(SCREENS)) {
+      const b = button(grid, '', () => { Object.assign(o, { template: k, bg: '', accent: '', fg: '', titleFont: '', textFont: '' }); changed(true); }, o.template === k ? 'look sel' : 'look');
+      b.setAttribute('aria-pressed', o.template === k);
+      const one = el('span', 'sw', b); one.textContent = name;
+      one.style.cssText = `background:${bg};color:${fg};font-family:"${font}";border-bottom:6px solid ${accent}`;
+    }
+    note(g, 'Cada plantilla tiene su movimiento. Al elegirla vuelven sus colores y letras.');
+    const bg = group(body, 'Fondo propio (imagen o video)');
+    const file = el('input', '', bg); file.type = 'file'; file.accept = '.png,.jpg,.jpeg,.webp,.mp4,.webm'; file.setAttribute('aria-label', 'Imagen o video de fondo');
+    file.onchange = async () => {
+      const f = file.files[0]; if (!f) return;
+      toast('Subiendo…', true);
+      const r = await fetch('/api/upload?name=' + encodeURIComponent(f.name), { method: 'POST', body: f });
+      if (!r.ok) return toast(await r.text());
+      o.media = (await r.json()).url; changed(true);
+    };
+    if (o.media) button(bg, 'Volver al fondo de la plantilla', () => { o.media = ''; changed(true); });
+  }
+  if (s === 'texto') {
+    for (const t of o.texts) {
+      const c = group(body);
+      const focus = () => { screenSample = t.id; };
+      for (const [k, label] of [['name', 'Nombre del botón'], ['title', 'Título'], ['sub', 'Texto de abajo']]) field(c, label, t, k, 'text').addEventListener('input', () => { focus(); drawPreview(); });
+      button(c, 'Ver en la vista previa', () => { focus(); drawPreview(); });
+      if (o.texts.length > 1) button(c, 'Borrar este texto', () => { o.texts.splice(o.texts.indexOf(t), 1); changed(true); });
+    }
+    button(body, 'Agregar otro texto', () => { o.texts.push({ id: uid(), name: 'Nuevo', title: 'Escribí el título', sub: '' }); changed(true); });
+    field(group(body), 'Cuando la cuenta llega a cero', o, 'doneText', 'text');
+  }
+  if (s === 'color') {
+    for (const [k, label, d] of [['bg', 'Fondo', def[2]], ['accent', 'Color que resalta', def[3]], ['fg', 'Letras', def[4]]]) {
+      const v = { c: o[k] || d }, i = field(g, label, v, 'c', 'color');
+      i.oninput = () => { o[k] = i.value; changed(); };
+    }
+    fontInput(g, 'Tipografía del título', o, 'titleFont');
+    fontInput(g, 'Tipografía del resto', o, 'textFont');
+    button(g, 'Volver a los de la plantilla', () => { Object.assign(o, { bg: '', accent: '', fg: '', titleFont: '', textFont: '' }); changed(true); });
+  }
+  if (s === 'extras') {
+    for (const [k, label] of [['logos', 'Logos'], ['social', 'Redes y QR'], ['ticker', 'Cinta de texto'], ['song', 'Nombre del tema que suena'], ['images', 'Imágenes de la carpeta']]) field(g, label, o, k, 'check');
+    note(g, 'La cuenta regresiva se elige en En vivo, al poner la pantalla. Las redes, el QR y la cinta se editan en sus pestañas.');
+  }
+  if (s === 'carpetas') {
+    note(g, 'Los archivos se usan en orden alfabético. Si querés otro orden, numeralos: 01, 02, 03…');
+    folderCards(body);
+  }
+}
+async function folderCards(body) {
+  const wrap = el('div', 'col', body);
+  const draw = info => {
+    wrap.textContent = '';
+    for (const [kind, title, what] of [['music', 'Carpeta de música', 'temas'], ['images', 'Carpeta de imágenes', 'imágenes']]) {
+      const c = group(wrap, title), f = info[kind];
+      note(c, f.dir ? `${f.dir} · ${f.count} ${what}` : 'Sin elegir.');
+      const send = async extra => {
+        const r = await fetch('/api/folders', { method: 'POST', body: JSON.stringify({ kind, ...extra }) });
+        if (!r.ok) return toast(await r.text());
+        draw(await r.json());
+      };
+      button(c, 'Elegir carpeta…', () => send({ pick: true }));
+      const l = el('label', '', c); el('span', '', l).textContent = 'O pegá la ruta';
+      const i = el('input', '', l); i.type = 'text'; i.value = f.dir; i.onchange = () => send({ dir: i.value });
+    }
+  };
+  draw(await (await fetch('/api/folders')).json());
+}
+
 function panelSettings(body) {
   const sa = group(body, 'Áreas seguras'), area_ = { on: profile().safe !== false };
   const chk = field(sa, 'Mantener todo dentro', area_, 'on', 'check');

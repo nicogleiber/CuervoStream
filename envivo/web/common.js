@@ -383,3 +383,93 @@ function applyLook(p, key) {
   Object.assign(x.badge, { bg: strong, fg: '#ffffff', font, shape: null });
   if (p.call) Object.assign(p.call, { bg: dark(panel) ? panel : '#111318', border: accent, nameBg: bg, nameFg: fg, nameFont: font, shape: null });
 }
+
+/* ---------- pantalla de previa, pausa y cierre ---------- */
+const SCREENS = {
+  noticiero: ['Noticiero', 'Arial', '#14213d', '#c1121f', '#ffffff'],
+  neon: ['Neón', 'Trebuchet MS', '#0b0718', '#d946ef', '#ffffff'],
+  cancha: ['Cancha', 'Impact', '#0a2a66', '#b3122f', '#ffffff'],
+  tecno: ['Tecnológica', 'Bahnschrift', '#061018', '#22d3ee', '#e6fbff'],
+  vinilo: ['Vinilo', 'Georgia', '#2a1810', '#f59e0b', '#fff4e0'],
+  noche: ['Noche de estudio', 'Segoe UI', '#0f1030', '#fb7185', '#fff7f9']
+};
+const newScreen = () => ({
+  template: 'noticiero', titleFont: '', textFont: '', bg: '', accent: '', fg: '', media: '', doneText: '¡Ya arrancamos!',
+  logos: true, social: true, ticker: false, song: true, images: false,
+  texts: [{ id: 'previa', name: 'Previa', title: 'Ya empezamos', sub: 'Acomodate, en un ratito arrancamos' },
+    { id: 'pausa', name: 'Pausa', title: 'Ya volvemos', sub: 'No te vayas' },
+    { id: 'cierre', name: 'Cierre', title: 'Gracias por acompañar', sub: 'Nos vemos en el próximo vivo' }]
+});
+const screenOf = p => Object.assign(newScreen(), p.screen || {});
+const songName = file => (file || '').replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ');
+
+// Dibuja la pantalla. "show" es { title, sub, until, song, photo, fit }.
+function makeScreen(stage, f, before) {
+  const root = el('div', 'scr'); root.hidden = true;
+  stage.insertBefore(root, before || null);
+  const back = el('div', 'scr-back', root);
+  el('i', 'fx1', back); el('i', 'fx2', back); el('i', 'fx3', back);
+  const media = el('div', 'scr-media', root), shade = el('div', 'scr-shade', root);
+  const body = el('div', 'scr-body', root), main = el('div', 'scr-main', body), side = el('div', 'scr-side', body);
+  const title = el('h1', '', main), sub = el('p', '', main), count = el('div', 'scr-count', main);
+  const song = el('div', 'scr-song', root);
+  el('i', '', song); el('i', '', song); el('i', '', song);
+  const songText = el('span', '', song);
+  let timer = 0, mediaSrc = '', photoSrc = '', data = null, visible = false;
+
+  function tick() {
+    if (!data?.until) { count.hidden = true; return; }
+    const left = Math.ceil((data.until - Date.now()) / 1000);
+    count.hidden = false; count.classList.toggle('done', left <= 0);
+    if (left <= 0) { count.textContent = data.done; return; }
+    const h = Math.floor(left / 3600), m = Math.floor(left / 60) % 60, s = left % 60, two = n => String(n).padStart(2, '0');
+    count.textContent = (h ? h + ':' + two(m) : two(m)) + ':' + two(s);
+  }
+  function update(profile, show) {
+    if (!show) {
+      if (!visible) return;
+      visible = false; clearInterval(timer);
+      const out = root.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, fill: 'forwards' });
+      out.finished.then(() => { if (!visible) { root.hidden = true; media.textContent = ''; mediaSrc = ''; side.textContent = ''; photoSrc = ''; } out.cancel(); }, () => {});
+      return;
+    }
+    const s = screenOf(profile), [, font, bg, accent, fg] = SCREENS[s.template] || SCREENS.noticiero;
+    data = { until: show.until, done: s.doneText };
+    root.className = 'scr scr-' + (SCREENS[s.template] ? s.template : 'noticiero') + (f === 'v' ? ' v' : '');
+    root.style.cssText = `--bg:${s.bg || bg};--ac:${s.accent || accent};--fg:${s.fg || fg}`;
+    title.style.fontFamily = `"${s.titleFont || font}", Arial, sans-serif`;
+    sub.style.fontFamily = count.style.fontFamily = `"${s.textFont || s.titleFont || font}", Arial, sans-serif`;
+    title.textContent = show.title; sub.textContent = show.sub;
+    if (s.media !== mediaSrc) {
+      mediaSrc = s.media; media.textContent = '';
+      if (mediaSrc) {
+        const video = /\.(mp4|webm)$/i.test(mediaSrc), n = el(video ? 'video' : 'img', '', media);
+        if (video) Object.assign(n, { muted: true, loop: true, autoplay: true, playsInline: true });
+        n.src = mediaSrc;
+      }
+    }
+    back.hidden = !!mediaSrc; shade.hidden = !mediaSrc;
+    const photo = s.images && show.photo ? '/folder/images/' + encodeURIComponent(show.photo) : '';
+    body.classList.toggle('split', !!photo); side.hidden = !photo;
+    side.classList.toggle('fill', show.fit === 'llenar');
+    if (photo !== photoSrc) {
+      photoSrc = photo;
+      const old = [...side.children];
+      if (photo) {
+        const n = el('img', '', side); n.src = photo;
+        n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 600 }).finished.then(() => old.forEach(o => o.remove()), () => {});
+      } else side.textContent = '';
+    }
+    song.hidden = !(s.song && show.song); songText.textContent = songName(show.song);
+    // El título se achica si no entra.
+    title.style.fontSize = '';
+    for (let size = parseFloat(getComputedStyle(title).fontSize); title.scrollHeight > size * 2.5 && size > 40; size -= 6) title.style.fontSize = size - 6 + 'px';
+    clearInterval(timer); timer = setInterval(tick, 250); tick();
+    if (!visible) {
+      visible = true; root.hidden = false;
+      root.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 600, easing: 'ease-out' });
+      main.animate([{ translate: '0 40px', opacity: 0 }, { translate: '0 0', opacity: 1 }], { duration: 800, delay: 200, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
+    }
+  }
+  return { root, update };
+}
